@@ -1,0 +1,995 @@
+% =====================================================================
+\chapter{Methodology and Implementation}
+% =====================================================================
+
+\section{Overall Methodology}
+The project followed a staged, bottom-up methodology so that each layer was verified
+before the next depended on it: requirement analysis (carry small boxes or trolleys, lift
+20--50\,mm, navigate mapped indoor floors, verify loads by a code or marker, report status
+and stop safely on fault); hardware selection, the bill of materials (about INR 43,000 in
+new purchases) and the circuit; low-level firmware; core software; load handling; the
+audio interface; and integration and evaluation. Sections 3.2 to 3.9 describe the design of
+the complete robot, Section~3.10 what was built (Table~3.6 compares the two),
+Section~3.11 the load-handling stages and Section~3.12 the audio interface. Built so far are the
+Wi-Fi motor firmware, mapping, localisation, Nav2, the dashboard, ArUco detection and the
+autonomous pick-and-place mission; QR detection was tried only in standalone scripts.
+The encoder, IMU and limit-switch firmware, line following, the central task manager
+and the audio interface are designed but not built, and one navigation session has been
+logged (Section~4.7).
+
+The work is split into two phases: the robot, navigation and load handling up to the
+seventh semester, and the audio interface after it. At the time of writing the second phase
+has not been carried out.
+
+\section{System Architecture}
+The system has four layers.
+
+\textbf{Layer 1: Central software / dashboard.} An operator creates tasks such as BOX-001 \ra{}
+PICKUP-A \ra{} STORAGE-B; the task manager stores the load, pickup, destination,
+priority, status and robot, and exchanges tasks and status with the robot over Wi-Fi.
+
+\textbf{Layer 2: Jetson Orin Nano (high-level computer).} Ubuntu and ROS~2 with navigation,
+LiDAR and camera processing, load identification, the task executor and the planned
+audio interface (microphone, speech recognition, command parser and spoken feedback).
+
+\textbf{Layer 3: ESP32 (low-level real-time controller).} Control of the drive and fork motors,
+encoder reading, limit-switch monitoring and basic hardware safety, on high-level
+commands from the Jetson.
+
+\textbf{Layer 4: Actuators and sensors.} Four geared DC wheel motors with encoders, a 12\,V
+fork motor with two limit switches, RPLIDAR C1, USB RGB camera, BNO086 IMU and
+an IR line-following array.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{fig3_1_architecture.jpg}
+  \caption{Four-layer system architecture of the robot}
+\end{figure}
+
+\textbf{Task state machine.} The executor reports the states Task received, Navigating to pickup,
+Target detected, Pickup started, Load lifted, In transit, Destination reached, Load placed
+and Task completed, with failure paths for a code mismatch, an obstacle timeout, a fork
+timeout and low battery. A wrong code at the destination never leads to unloading.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig3_2_state_machine.jpg}
+  \caption{Task state machine and failure transitions}
+\end{figure}
+
+\section{Node-level Hardware Implementation}
+This section describes the circuit of the full design (Figure~3.3). In the as-built robot the
+encoders, the IMU, the IR array and the limit switches are not read by the firmware, no
+software uses the Coral TPU, and the part number of the fitted motor-driver boards is not
+recorded; each motor is driven with one direction and one PWM signal (Section~3.10.4,
+Table~3.6).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig3_3_circuit.jpg}
+  \caption{Circuit diagram of the autonomous forked mobile robot}
+\end{figure}
+
+\textbf{Power distribution.} A 24\,V battery feeds a main fuse and an emergency-stop switch in
+series, and the protected rail feeds four DC-DC converters (drive motors, 12\,V fork,
+Jetson, and the 3.3\,V ESP32 logic) so that motor noise and inrush are isolated from the
+electronics. Grounds are star-connected to the battery negative.
+
+\textbf{Drive system.} Two TB6612FNG dual H-bridges \cite{r53} drive the front and rear wheel pairs.
+The ESP32 supplies a PWM and two direction inputs per motor, and the STBY pin serves
+as a hardware motor cut-off on faults.
+
+\textbf{Encoders.} The eight quadrature signals of the N20 motors go to ESP32 GPIOs and are
+decoded by the pulse-counter (PCNT) peripheral \cite{r54} or by interrupts, so that no counts
+are lost.
+
+\textbf{Fork system.} A 12\,V, 10\,RPM geared motor is driven through a 12\,V H-bridge with IN1,
+IN2 and PWM/EN lines. The upper and lower limit switches are read on GPIO inputs
+with pull-ups; normally-closed contacts are recommended so that a broken wire is
+detected.
+
+\textbf{Sensors.} The BNO086 IMU uses I2C and the IR array a GPIO input on the ESP32; the
+RPLIDAR C1, the camera and the Coral TPU connect to the Jetson through a powered
+USB hub.
+
+\textbf{Jetson-ESP32 link.} In the design, a USB/UART connection carries command and
+telemetry packets between the Jetson and the ESP32. The as-built link is Wi-Fi HTTP
+(Section~3.10.4).
+
+\textbf{Design considerations from the circuit review.} The review found three points: GPIO
+numbers in the draft diagram were reused and must be unique (the planned pin map is in
+Appendix~A); the drive supply must match the 12\,V N20 motors and respect the
+TB6612FNG VM limit; and the bill of materials must list all four DC-DC converters.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{4.2cm}|Y|L{2.6cm}|}
+\caption{Summary of ESP32 responsibilities and interfaces (design)}\\
+\hline\hrow
+\textbf{Function} & \textbf{Interface} & \textbf{Direction}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Function} & \textbf{Interface} & \textbf{Direction}\\\hline
+\endhead
+4 drive motors & PWM + direction GPIO via 2 $\times$ TB6612FNG & Output\\\hline
+4 wheel encoders & 8 GPIO (PCNT/interrupt) & Input\\\hline
+Fork motor & IN1, IN2, PWM/EN to 12\,V H-bridge & Output\\\hline
+Upper/lower limit switches & 2 GPIO with pull-up & Input\\\hline
+BNO086 IMU & I2C & Input\\\hline
+IR line array & GPIO & Input\\\hline
+Jetson link & USB/UART & Bidirectional\\\hline
+\end{xltabular}
+}
+
+\section{Firmware and Algorithm Design}
+In the design, the ESP32 firmware runs on FreeRTOS with separate tasks for control,
+communication and safety, so that safety checks cannot be blocked by communication
+(reference listing in Appendix~B). The as-built firmware is a single Arduino loop without
+these tasks (Section~3.10.4).
+
+\textbf{Wheel speed control.} Each wheel has a PID loop at 50--100\,Hz on the encoder speed; the
+wheel references come from $(v, \omega)$ through $v_{\mathrm{left}} = v - \omega \Beff/2$,
+$v_{\mathrm{right}} = v + \omega \Beff/2$ (Section~2.7.1). The PWM output is to be limited and slew-rate limited; the
+as-built firmware has such a ramp (Section~3.10.4), the reference firmware of Appendix~B
+does not yet.
+
+\textbf{Odometry.} Encoder ticks are converted to wheel displacement, and left/right
+displacements give distance and heading change. The ESP32 publishes wheel odometry
+and IMU orientation, and the Jetson is to fuse them with an extended Kalman filter
+(Section~2.7.5).
+
+\textbf{Fork control algorithm.} On UP the ESP32 checks the upper limit switch, drives the
+motor and starts a timer; the motor stops at the limit, on timeout, or on a stop or fault
+command, and DOWN is symmetric. A timeout latches a FORK\_TIMEOUT fault, since
+it indicates jamming or a switch or wiring failure, and direction changes include a short
+dead time.
+
+\textbf{Safety functions.} In the design, the ESP32 implements a communication watchdog (if no
+valid command arrives from the Jetson within a set period, wheels are ramped to zero and
+the fork stopped), a command-range check, STBY-based motor disable on fault, and
+reporting of limit-switch states. The hardware emergency stop removes power
+independently of the firmware.
+
+\textbf{Communication protocol.} In the design, messages use the framed format of Appendix~A
+(header, length, type, payload and checksum).
+
+\section{Software Implementation}
+\subsection{ROS 2 software structure}
+In the design, the Jetson runs a serial bridge to the ESP32, odometry and fork nodes, the
+LiDAR and camera drivers, localisation and mapping, Nav2 (a prebuilt SLAM map,
+AMCL, a global planner, a DWB or MPPI controller and behaviour-tree recovery), QR
+detection, line following, object detection, the task executor, a Wi-Fi client and the
+monitoring and orchestration nodes.
+
+\subsection{QR-based identification and verification}
+At the pickup the camera reads the code on the load and compares it with the assigned
+load (for example BOX-001); at the destination it reads the station code (for example
+STORAGE-B). The fork is lowered only on a match, so a localisation error cannot cause
+a wrong placement. The as-built system and the mission node of Section~3.11 use ArUco
+markers \cite{r24} for the same purpose.
+
+\subsection{Alignment and pickup}
+On arrival the robot is to refine its pose against the load, drive the forks under it, lift to the
+upper limit and report Load lifted; placement is the reverse. The implemented version of
+this sequence, with marker-based docking, is described in Section~3.11.
+
+\subsection{Audio command interface}
+The operator is to command the robot by voice through a wake word, offline speech
+recognition on the Jetson, a fixed command grammar and spoken confirmation; Section~3.12
+gives the design.
+
+\subsection{Line-following controller}
+In the design, the IR array gives a lateral error as the weighted mean of the positions of
+the sensors that see the line, and a PID law sets the yaw rate while the forward speed is
+reduced on curves. The IR array is not built, so this controller has not been implemented.
+
+\subsection{Preparation of the detector models for the three execution targets}
+For the future orchestrator (Section~5.3), the same detector task is to be prepared in three
+versions and evaluated on one validation set captured in the test area: a TensorRT engine
+in FP16 (optionally INT8) for the GPU, built for example with trtexec; a fully
+integer-quantised TensorFlow Lite model compiled with the Edge TPU compiler for the TPU,
+whose report shows which operations run on the TPU; and a small integer-quantised
+TensorFlow Lite model for the CPU. The mAP and the measured profile of each version
+are stored in the registry of Appendix~C. No version has been prepared yet.
+
+\subsection{Training data and evaluation set}
+A dataset of a few hundred images per class, captured with the robot camera in the test
+area under its lighting, is to be labelled and split into training and validation sets; it has
+not yet been collected.
+
+\section{Integration and Deployment Strategy}
+Integration is incremental, from the drivers on the bench and teleoperation through Nav2,
+the fork, load identification and full pick-and-place cycles to the audio interface; all steps
+except odometry fusion and the audio interface have been carried out (Section~3.10).
+
+Software is deployed as ROS~2 workspaces with launch files for each mode; the Jetson
+runs in a fixed power mode during experiments, the firmware is version-controlled with
+the ROS~2 code, and a pre-test safety check (fuse and emergency stop, wheels lifted for
+the first power-up, fork path clear, low speed limits) is made before every test.
+
+\subsection{Device naming, power mode and start-up}
+In the design, udev rules give the USB serial devices fixed names (\file{/dev/esp32},
+\file{/dev/rplidar}), the Jetson power mode and clocks are fixed with nvpmodel and
+jetson\_clocks for experiments, and a systemd service starts the ROS~2 Jazzy software at
+boot with the motors disabled until a self-test passes. In the as-built system the processes
+are started from the dashboard instead (Section~3.10.7).
+
+\subsection{Logging and data collection}
+Every experiment is to be recorded in a ROS~2 bag with a CSV log of mission states and
+the power on the same time base, so that every number in Chapter~4 can be traced to a
+log.
+
+\section{Testing and Evaluation Methodology}
+Testing is planned at module, subsystem and system level; the procedures and metrics are
+in Section~4.6, and only the bring-up measurements of Section~4.7 exist so far.
+
+\section{Design Calculations and Parameter Selection}
+This section checks the main electrical and mechanical parameters as a worked method.
+The values of Table~3.2 are design assumptions, not measurements, and the calculations
+must be repeated with the measured values of the robot.
+
+{\small
+\begin{xltabular}{\linewidth}{|Y|L{2.2cm}|L{5.2cm}|}
+\caption{Design assumptions used in the worked calculations (not measured)}\\
+\hline\hrow
+\textbf{Parameter} & \textbf{Symbol} & \textbf{Assumed value}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Parameter} & \textbf{Symbol} & \textbf{Assumed value}\\\hline
+\endhead
+Total mass including payload & $m$ & 6.0\,kg (payload 3.0\,kg)\\\hline
+Wheel diameter & $D$ & 0.065\,m\\\hline
+Maximum linear speed & $v_{\max}$ & 0.4\,m/s\\\hline
+Maximum acceleration & $a$ & 0.3\,m/s$^2$\\\hline
+Rolling resistance coefficient (incl.\ slip) & $c_{rr}$ & 0.05\\\hline
+Safety factor for skid-steer turning & $k_t$ & 2.5\\\hline
+Battery & -- & 24\,V, 5\,Ah (nominal energy 120\,Wh)\\\hline
+Usable battery fraction & -- & 0.8\\\hline
+\end{xltabular}
+}
+
+\subsection{Drive motor sizing}
+The traction force needed to accelerate the robot on a level floor against rolling resistance
+is
+\[
+  F = m\,(a + g\,c_{rr}) = 6.0 \times (0.3 + 9.81 \times 0.05) = 4.74\ \mathrm{N}
+\]
+With wheel radius $r = D/2 = 0.0325$\,m, the total wheel torque is $T_{\mathrm{total}} = F r = 0.154$\,N\,m.
+Shared by four driven wheels this is 0.0385\,N\,m (about 0.39\,kgf\,cm) per wheel for
+straight motion. In skid-steer turning, the wheels have to slide sideways and the required
+torque is several times larger, so the figure is multiplied by the factor $k_t$:
+\[
+  T_{\mathrm{wheel}} = k_t \times 0.0385 = 0.096\ \mathrm{N\,m} \quad (\text{about } 0.98\ \mathrm{kgf\,cm})
+\]
+The wheel speed required at $v_{\max}$ is $n = v / (\pi D) \times 60 = 0.4 / (\pi \times 0.065) \times 60 = 117$\,rpm,
+which is below the 150\,RPM no-load speed of the selected geared motors; with the
+same wheel diameter the no-load speed corresponds to 0.51\,m/s, so a margin of 28\,\% is
+available for speed drop under load. The mechanical power per motor at the turning
+condition is $P = T\omega = 0.096 \times 12.3 = 1.2$\,W. With a gearmotor efficiency of 0.4,
+which is typical for small metal-gear motors, the electrical power is 3.0\,W, or 0.25\,A at
+12\,V.
+
+Two checks follow from these numbers:
+\begin{enumerate}
+  \item \textbf{Motor torque margin.} The required 0.096\,N\,m per wheel must be compared with
+        the rated (not stall) torque of the purchased motor, with a margin of at least two; for
+        N20-class motors this check sets the maximum mass of the robot.
+  \item \textbf{Driver current.} The TB6612FNG is rated for about 1.2\,A continuous (3.2\,A peak)
+        per channel \cite{r53}, well above the 0.25\,A running current, but the 12\,V stall current
+        can exceed it, so the reference firmware (Appendix~B) limits the duty and stops a
+        motor that stays at high duty without encoder movement.
+\end{enumerate}
+
+\subsection{Power budget and battery runtime}
+Table~3.3 lists the estimated average power of each load. Compute loads depend on the
+Jetson power mode and workload, and the figures of the sensors must be checked against
+their datasheets.
+
+{\small
+\begin{xltabular}{\linewidth}{|Y|L{5cm}|}
+\caption{Estimated average power budget (assumed values, not measured)}\\
+\hline\hrow
+\textbf{Load} & \textbf{Average power (W)}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Load} & \textbf{Average power (W)}\\\hline
+\endhead
+Jetson Orin Nano (15\,W mode, average) & 15.0\\\hline
+\end{xltabular}
+}
+
+The usable energy is $120\ \mathrm{Wh} \times 0.8 = 96$\,Wh, giving a runtime of $96 / 34.1 = 2.8$ hours.
+The compute electronics account for about three quarters of the assumed consumption, so
+if measurement confirms Table~3.3, moving a detector to a lower-power device or
+lowering the Jetson power mode would affect runtime more than any change in the drive
+system.
+
+The average battery current is only 1.4\,A, so the main fuse (about 5\,A, slow-blow) is
+chosen for the worst case of the Jetson start-up and a fork stall.
+
+\subsection{Fork mechanism sizing and timeout}
+For a screw-type or linkage lift the motor torque needed to raise a load of weight
+$W = m_{\mathrm{load}}\, g$ at the mechanism's output is
+\[
+  T = \frac{W\,p}{2\pi\,\eta}
+\]
+where $p$ is the lead of the mechanism (lift per output revolution) and $\eta$ its efficiency. For
+the payload of 3\,kg ($W = 29.4$\,N), an assumed lead of 4\,mm and an efficiency of 0.3, the
+torque is $T = 29.4 \times 0.004 / (2\pi \times 0.3) = 0.062$\,N\,m. The lifting time for height $h$ at
+output speed $n$ (rpm) is
+\[
+  t_{\mathrm{lift}} = \frac{h}{p\,n/60}
+\]
+so that a 50\,mm lift at 4\,mm lead and 10\,rpm would take 75\,s. The lead and linkage ratio
+of the purchased mechanism were not available, so $t_{\mathrm{lift}}$ must be measured on the real
+mechanism. The firmware timeout is then set to
+\[
+  t_{\mathrm{timeout}} = 1.5 \times t_{\mathrm{lift,measured}} + 1\ \mathrm{s}
+\]
+which tolerates normal variation with load and supply voltage but detects a jam or a failed
+limit switch in reasonable time. Because the mechanism moves slowly the fork is raised
+during the final approach where this is possible, and the quoted timing is included in the
+task time budget.
+
+\subsection{Protective zones of the LiDAR}
+With the stopping distance relation from Section~2.10, $d_{\mathrm{stop}} = v\,t_r + v^2 / (2 a_{\max})$,
+and the assumed $v = 0.4$\,m/s, a reaction time of 0.3\,s (sensor, communication, control and
+driver) and a deceleration of 0.5\,m/s$^2$:
+\[
+  d_{\mathrm{stop}} = 0.4 \times 0.3 + \frac{0.4^2}{2 \times 0.5} = 0.12 + 0.16 = 0.28\ \mathrm{m}
+\]
+A margin of 0.10\,m gives a stop zone of 0.38\,m from the fork tips and a slow-down zone
+of about 0.8\,m in which the speed limit is halved, intended for the Nav2 Collision
+Monitor. The zones are not yet configured, and the stopping distance must be measured
+first.
+
+\subsection{Communication budget between Jetson and ESP32}
+In the design, a 60-byte telemetry frame at 50\,Hz needs 3\,kB/s, about a quarter of a
+115200-baud UART, so a baud rate of 460800 or 921600 is selected to keep frame times
+short compared with the 20\,ms control period. The as-built Wi-Fi HTTP link has not been
+characterised (Section~4.6.3).
+
+\section{Detailed ROS 2 Software Design}
+\subsection{Node graph and interfaces}
+Figure~3.4 shows the nodes on the Jetson and their main data flow; each node has a single
+responsibility, so that it can be tested and restarted alone. The monitoring and
+orchestration nodes in the figure belong to the future work of Section~5.3.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{fig3_4_node_graph.jpg}
+  \caption{ROS 2 node graph of the robot software}
+\end{figure}
+
+The coordinate frames form the standard tree map \ra{} odom \ra{} base\_link, with static
+transforms from base\_link to laser, camera\_link, imu\_link and fork\_tip. The map \ra{}
+odom transform is published by AMCL, the odom \ra{} base\_link transform by the EKF.
+The fork\_tip frame is used by the docking controller, because the forks, not the base
+centre, must be aligned with the load.
+
+\subsection{Navigation configuration}
+The design choices for Nav2 (AMCL localisation, a global planner, a DWB or MPPI
+controller and behaviour-tree recovery) are those reviewed in Section~2.8; the values
+committed in the repository are given in Table~3.9.
+
+\subsection{QR and barcode detection}
+In the design, the QR node of Section~3.5.2 accepts a code only after it has been read in
+several consecutive frames and matches the expected pattern (BOX-nnn, PICKUP-x,
+STORAGE-x), and it runs on the CPU so that load identification does not depend on the
+orchestrator. The as-built system uses ArUco markers (Section~3.10.7).
+
+\subsection{Alignment and pickup controller}
+The design sequence of Section~3.5.3 (pre-approach pose 0.5 to 0.8\,m in front of the load,
+marker-based correction, slow insertion, lift to the limit and reverse out, mirrored for
+placement after the destination is verified) is implemented on the robot in Section~3.10.9
+and extended in Section~3.11.
+
+\subsection{Task executor}
+The task executor implements the state machine of Figure~3.2 as a ROS~2 node (for
+example with a behaviour tree or the transitions library). Each state has an entry action,
+exit conditions, a timeout and a failure transition.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{2.6cm}|Y|L{3.2cm}|Y|}
+\caption{Task executor states, conditions and failure handling}\\
+\hline\hrow
+\textbf{State} & \textbf{Entry action} & \textbf{Exit condition} & \textbf{Failure handling}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{State} & \textbf{Entry action} & \textbf{Exit condition} & \textbf{Failure handling}\\\hline
+\endhead
+Task received & Validate the task, load stored poses & Valid task & Reject and report\\\hline
+Navigating to pickup & Send NavigateToPose goal & Goal reached & Replan, wait, report blocked after timeout\\\hline
+Target detected & Scan QR, verify load ID & ID matches & Mismatch: stop and request instructions\\\hline
+Pickup started & Run alignment controller & Forks in position & Re-approach up to N times\\\hline
+Load lifted & Fork UP & Upper limit switch & Fork timeout: stop and report fault\\\hline
+In transit & Navigate or follow line & Destination area reached & Obstacle timeout, low battery handling\\\hline
+Destination reached & Scan destination QR & Code matches task & Mismatch: do not unload, continue or ask\\\hline
+Load placed & Fork DOWN, retract & Lower limit, load released & Fork timeout: stop and report fault\\\hline
+Task completed & Send status & Acknowledged & Retry sending\\\hline
+\end{xltabular}
+}
+
+\subsection{Communication with the central task manager}
+In the design, the robot exchanges small JSON task and status messages with the central
+software over Wi-Fi (MQTT or REST), with status values equal to the states of Table~3.4,
+and buffers status updates while the network is unavailable. The as-built dashboard and
+its mission endpoints are described in Sections 3.10.7 and 3.11.6.
+
+\section{As-built Implementation from the Project Repository}
+Sections 3.2 to 3.9 describe the design. This section documents what had been built and
+committed to the project repository (\file{github.com/meekhumor/ForkliftRobot}). The main
+branch holds 34 commits between 20 November and 5 December 2026. The branch
+before-aruco-detection leaves main on 5 December, before main's own ArUco commit,
+and adds 18 commits up to 8 December 2026: a pose-based ArUco detector, a marker
+approach controller, timed fork lifting and a four-step pick-and-place mission in the
+dashboard, and changes to the firmware ramps and watchdog. Unless stated otherwise,
+the description follows this latest branch. The pick-and-place mission of this branch has
+been run on the physical robot (Section~3.10.9); no log, video or measurement of these
+runs is committed, and the one logged session (Section~4.7.1, 20 November) predates the
+mission and did not reach its goal. Table~3.6 lists the differences from the design.
+
+\subsection{Repository structure}
+{\small
+\begin{xltabular}{\linewidth}{|L{2.5cm}|L{4.6cm}|Y|}
+\caption{Structure of the project repository}\\
+\hline\hrow
+\textbf{Folder} & \textbf{Main files} & \textbf{Role}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Folder} & \textbf{Main files} & \textbf{Role}\\\hline
+\endhead
+\file{esp/} & \file{forklift_robot_ramped.ino} & ESP32 firmware: Wi-Fi HTTP server, five motors, ramps, watchdog\\\hline
+\file{forklift_bridge/} & \file{cmd_vel_to_esp32.py}, \file{setup.py} & ROS~2 package: /cmd\_vel to left/right PWM over HTTP\\\hline
+\file{lidar/} & \file{launch/*.launch.py}, \file{live_radar.py} & Launch files for LiDAR, mapping, odometry, localisation and Nav2\\\hline
+\file{config/} & \file{nav2_params.yaml}, \file{mapper_params.yaml}, \file{forklift_slam.yaml}, \file{ekf.yaml}, \file{aruco.json} & Nav2, SLAM Toolbox and EKF parameters; marker scale for ArUco ranging\\\hline
+\file{maps/} & \file{forklift_map.pgm} / \file{.yaml} & Occupancy map of the test area (Figure~4.1)\\\hline
+\file{dashboard/} & \file{app.py}, \file{templates/index.html}, \file{static/js/dashboard.js} & Flask control centre: process control, maps, goals, camera, ArUco, marker approach and pick-and-place mission\\\hline
+\file{camera/} & \file{capture_calibration.py}, \file{stereo_calibrate.py}, \file{depth_test.py}, \dots & Stereo capture, calibration (20 image pairs) and depth tests\\\hline
+\file{vision/} & \file{aruco_test.py}, \file{aruco_depth_test.py}, \file{qr_test.py}, \file{qr_depth_test.py} & Marker and QR detection tests with stereo depth\\\hline
+\file{logs/} & lidar, odometry, localization, navigation, bridge \dots\ \file{.log} & Logs of one bring-up session (Section~4.7)\\\hline
+\file{nav_commands.md} & & Terminal commands for manual start-up\\\hline
+\end{xltabular}
+}
+
+\subsection{As-built architecture}
+Figure~3.5 shows the architecture as built. On the Jetson (ROS~2 Jazzy) a Flask
+application (\file{dashboard/app.py}, port 8000) starts and stops the ROS~2 processes (LiDAR
+driver, static transform, rf2o, SLAM Toolbox, map server and AMCL, Nav2, the velocity
+bridge and rosbridge), saves maps, sends goals and initial poses, streams the camera and
+runs ArUco detection. The browser shows the map, scan, pose and path through rosbridge
+(WebSocket, port 9090). The ESP32 joins the same Wi-Fi network (a phone hotspot, with
+a fall-back access point on the ESP32) and is commanded with HTTP GET requests.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\linewidth]{fig3_5_asbuilt.jpg}
+  \caption{As-built architecture of the robot software (repository state)}
+\end{figure}
+
+\subsection{Design compared with the as-built system}
+{\small
+\begin{xltabular}{\linewidth}{|L{3.0cm}|L{4.2cm}|Y|}
+\caption{Design (Sections 3.2 to 3.9) compared with the as-built repository}\\
+\hline\hrow
+\textbf{Aspect} & \textbf{Design} & \textbf{As built (repository)}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Aspect} & \textbf{Design} & \textbf{As built (repository)}\\\hline
+\endhead
+Jetson-ESP32 link & USB/UART, framed packets with CRC & Wi-Fi, HTTP GET (/cmd, /drive, /status), 0.35\,s timeout\\\hline
+Drive outputs & TB6612FNG, AIN1/AIN2, PWM, STBY & One DIR pin and one PWM pin per motor (five motors); driver part number not recorded in the repository\\\hline
+Speed control & PID per wheel with encoder feedback & Open-loop PWM with slew-rate ramp (160/120 PWM units/s; 400/600 on main)\\\hline
+Odometry & Encoders and IMU fused in an EKF & rf2o laser odometry from the LiDAR (/odom\_rf2o); EKF inputs not yet set\\\hline
+Camera & USB RGB camera & Pair of CSI cameras (stereo calibrated); sensor 0 used for detection\\\hline
+Load and station IDs & QR codes (BOX-001, STORAGE-B) & ArUco markers, DICT\_4X4\_50; range scale 3.937\,cm in \file{config/aruco.json}; QR tested in \file{vision/}\\\hline
+Fork control & UP/DOWN to limit switches, timeout & UP for 5\,s at PWM 140 after the marker approach (DOWN at the destination); no limit switches\\\hline
+Watchdog & Communication watchdog & 800\,ms in firmware, then ramped stop (500\,ms, immediate stop on main); 0.4\,s in the bridge\\\hline
+Local controller & DWB or MPPI & MPPI, 10\,Hz, vx up to 0.10\,m/s, wz up to 0.25\,rad/s\\\hline
+Task manager & REST or MQTT, JSON tasks & Flask dashboard; manual goals and a four-step mission (source, pick-up, destination, drop); no task queue\\\hline
+ROS~2 distribution & Not fixed & Jazzy (\file{/opt/ros/jazzy})\\\hline
+\end{xltabular}
+}
+
+The differences come from the order of the work: the team first brought up mapping and
+navigation with the LiDAR, which gives both the map and the odometry without extra
+wiring, and used Wi-Fi so that the robot could be driven from a phone or browser during
+bring-up. The encoders, IMU and limit switches are in the circuit design but are not read
+by the as-built firmware.
+
+\subsection{ESP32 firmware as built}
+The as-built firmware (Appendix~I) is a single Arduino sketch. It drives five motors (four
+wheels and the fork), each through one direction pin and one PWM pin at 20\,kHz with
+8-bit resolution. Commands from the HTTP handlers only set a target value between $-255$
+and 255; every 10\,ms a ramp function moves the applied value towards the target at 160
+units/s when speeding up and 120 units/s when slowing down (220 units/s both ways for
+the fork). On main these rates are 400 and 600 units/s (300 and 500 for the fork). Only the
+emergency stop (action X) skips the ramp. If no command arrives for 800\,ms while a
+motor is active, all targets are set to zero and the motors ramp down; from the PWM of 90
+used in the marker approach this takes a further 0.75\,s by the code values. On main the
+timeout is 500\,ms and the watchdog stops the motors at once. Only /cmd and /drive
+requests (including /cmd?a=PING) restart this timer; /status does not, so the status page
+can be polled during a test without hiding a lost link. The velocity bridge sends an explicit
+stop when it shuts down normally, so a test of the firmware watchdog must cut the
+command stream without a clean shutdown (Section~4.6.3). Table~3.7 lists the HTTP
+interface, and Table~3.8 the pins.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{4.2cm}|L{4.2cm}|Y|}
+\caption{HTTP interface of the as-built ESP32 firmware}\\
+\hline\hrow
+\textbf{Request} & \textbf{Parameters} & \textbf{Effect}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Request} & \textbf{Parameters} & \textbf{Effect}\\\hline
+\endhead
+/cmd?a=F\textbar B\textbar L\textbar R\&s=n & s = 0..255 (default 70; 120 on main) & Forward, backward, turn left or right at speed s\\\hline
+/cmd?a=UP\textbar DOWN\&s=n & s = 0..255 & Fork motor up or down\\\hline
+/cmd?a=S \textbar{} LS \textbar{} X & -- & Stop drive / stop fork / hard stop of all motors\\\hline
+/cmd?a=PING & -- & Keep-alive for the watchdog\\\hline
+/drive?l=L\&r=R & L, R = $-255$..255 & Left and right side PWM (used by the velocity bridge)\\\hline
+/status & -- & JSON: IP, RSSI, drive and fork activity, applied PWM, uptime\\\hline
+\end{xltabular}
+}
+
+{\small
+\begin{xltabular}{\linewidth}{|Y|Y|Y|}
+\caption{As-built ESP32 pin assignment}\\
+\hline\hrow
+\textbf{Motor} & \textbf{DIR pin} & \textbf{PWM pin}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Motor} & \textbf{DIR pin} & \textbf{PWM pin}\\\hline
+\endhead
+Left front & GPIO32 & GPIO33\\\hline
+Right front & GPIO12 & GPIO13\\\hline
+Left back & GPIO18 & GPIO19\\\hline
+Right back & GPIO26 & GPIO25\\\hline
+Fork (lift) & GPIO23 & GPIO27\\\hline
+\end{xltabular}
+}
+
+Ten GPIOs are used, which avoids the pin shortage of the full design (Appendix~A).
+GPIO12 is a boot strapping pin: if the driver input pulls it high during reset the module
+can fail to boot, so this should be checked on the robot or the signal moved to another pin.
+
+\subsection{ROS 2 velocity bridge}
+The node cmd\_vel\_to\_esp32 (Appendix~I) subscribes to /cmd\_vel and /emergency\_stop.
+At 20\,Hz it converts the commanded forward speed $v$ and yaw rate $\omega$ into left and right
+wheel speeds with the differential-drive relation of Section~2.7.1, using a wheel
+separation of 0.20\,m:
+\[
+  v_L = v - \omega\,\frac{B}{2} \qquad\qquad v_R = v + \omega\,\frac{B}{2}
+\]
+Each wheel speed is mapped linearly to a PWM value between a dead-band minimum of
+40 and a cap of 110 (out of 255), with 0.20\,m/s as the speed that gives the cap; speeds
+below 0.005\,m/s give zero:
+\[
+  \mathrm{PWM} = \mathrm{sign}(v_i)\left[\,40 + \min\!\left(1, \frac{|v_i|}{0.20}\right)(110 - 40)\right]
+\]
+A request is sent when the PWM pair changes, every 0.25\,s as a heartbeat while moving,
+and once to confirm a stop, from a separate thread with one request in flight at a time.
+If /cmd\_vel is silent for 0.4\,s the bridge commands zero speed; if the ESP32 does not
+answer, it asks the dashboard for an updated IP address. With the Nav2 speed limit of
+0.10\,m/s the highest PWM used in navigation is about 75, and any speed above 0.005\,m/s
+gives at least PWM 40, so very slow motion cannot be commanded smoothly.
+
+\subsection{Mapping, localisation and navigation as configured}
+Mapping uses SLAM Toolbox in asynchronous mode with the laser scan and rf2o
+odometry. rf2o estimates the planar motion of the LiDAR from consecutive scans using
+range flow \cite{r22} and publishes it on /odom\_rf2o, so the robot has odometry without wheel
+encoders. The LiDAR is mounted rotated by 180 degrees, which the static transform
+base\_link \ra{} laser (yaw = $\pi$) accounts for. The saved map of the test area is shown in
+Figure~4.1. For navigation, the map server and AMCL localise the robot on the saved
+map, and Nav2 plans with NavFn and follows the path with the MPPI controller \cite{r41}.
+Table~3.9 lists the parameters as committed.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{3.0cm}|Y|Y|}
+\caption{Navigation parameters in the repository (config/navigation/nav2\_params.yaml)}\\
+\hline\hrow
+\textbf{Item} & \textbf{Value} & \textbf{Remark}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Item} & \textbf{Value} & \textbf{Remark}\\\hline
+\endhead
+AMCL & likelihood field, 500 to 2000 particles, 60 beams & update after 0.25\,m or 0.2\,rad\\\hline
+Odometry topic & /odom\_rf2o & used by Nav2 and the velocity smoother\\\hline
+Global planner & NavFn & tolerance 0.5\,m (from the log)\\\hline
+Controller & MPPI, 10\,Hz, 30 steps of 0.1\,s, 1000 samples & DiffDrive model, 8 critics\\\hline
+Speed limits & vx 0 to 0.10\,m/s, wz $\pm$0.25\,rad/s & no reversing in normal navigation\\\hline
+Acceleration limits & 0.8\,m/s$^2$, 1.0\,rad/s$^2$ (smoother) & open-loop velocity smoother at 20\,Hz\\\hline
+Goal tolerance & 0.25\,m and 0.25\,rad & sets the start error of the final approach\\\hline
+Footprint & 0.49\,m $\times$ 0.37\,m rectangle & MPPI consider\_footprint = false\\\hline
+Costmaps & 0.05\,m cells, local 3\,m $\times$ 3\,m, inflation 0.70\,m & obstacle and inflation layers\\\hline
+\end{xltabular}
+}
+
+\subsection{Dashboard and marker detection}
+The dashboard starts each ROS~2 process from a fixed table of shell commands, with its
+own log file in \file{logs/} (the source of the logs in Section~4.7). A goal entered in the browser
+is sent with ros2 action send\_goal to /navigate\_to\_pose, an initial pose is published on
+/initialpose, and manual driving and the fork buttons are relayed to the ESP32 through
+/api/motor.
+
+The camera manager opens the CSI camera through GStreamer (nvarguscamerasrc, 1280
+$\times$ 720 at 30 frames/s), scales it to 640 $\times$ 360 and runs ArUco detection \cite{r24} on every
+frame; the displayed image is rotated by 180 degrees because the camera is mounted
+upside down. On main, the range of each marker is estimated from its apparent side
+length $p$ (pixels), the printed side length $s = 10$\,cm and the focal length $f$ (pixels):
+\[
+  d = \frac{s\,f}{p}
+\]
+The latest branch replaces this with a pose estimate: the four corners, detected on the
+unrotated frame, are passed to OpenCV solvePnP (IPPE\_SQUARE) with the calibrated
+matrix and distortion coefficients of the selected camera scaled to the stream width,
+giving the forward distance $z$, the lateral offset $x$, the straight-line distance and the
+bearing $\mathrm{atan2}(x, z)$. The marker side used for the scale is read from \file{config/aruco.json}
+(3.937\,cm in the repository); a dashboard function sets it from one tape measurement as
+size $\times$ actual / measured distance, so it is a calibrated scale, not a recorded print size.
+
+\subsection{Stereo camera calibration}
+The two CSI cameras were calibrated as a stereo pair with a checkerboard of 7 $\times$ 7 inner
+corners and 26\,mm squares \cite{r55}. Of 20 pairs captured at 1280 $\times$ 720 (Figure~3.6), the
+corners were found in both images of 17, which were used. The baseline is 59.1\,mm and
+the left focal length 1561.7 pixels, a horizontal field of view of 44.6 degrees. The depth
+test scripts use semi-global block matching \cite{r56} with 256 disparities and 5 $\times$ 5 blocks at
+half resolution. Section~4.7.2 discusses the calibration quality.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig3_6_calibration.jpg}
+  \caption{One of the 20 calibration image pairs (left and right camera) with the detected checkerboard corners}
+\end{figure}
+
+\subsection{Autonomous pick-up and placement on the robot}
+The latest branch implements the complete pick-and-place task in the dashboard, and the
+team has run it on the physical robot. The mission is started with a source pose and the
+marker ID of the load, and a destination pose and the marker ID of the destination;
+control threads send /drive and /cmd requests to the ESP32 every 0.1\,s. The sequence is
+as follows (Table~3.10 lists the values in the code):
+\begin{enumerate}
+  \item \textbf{Navigation to the pickup location.} A Nav2 goal is sent to the source pose with ros2
+        action send\_goal. The step ends when the goal finishes or when the load marker is
+        seen within 150\,cm, which hands over to the approach early.
+  \item \textbf{ArUco marker detection.} The camera thread detects DICT\_4X4\_50 markers in
+        every frame and estimates the forward distance, lateral offset and bearing of each
+        (Section~3.10.7); only the marker with the load's ID is used. If it is not seen for 1.5\,s,
+        the robot sweeps right and left twice before stopping with FAILED.
+  \item \textbf{Alignment with the load.} The robot turns in place while the bearing exceeds 5
+        degrees, using a higher PWM for left turns (75) than for right turns (60) to
+        compensate a turning bias of the hardware. It then drives straight at PWM 90,
+        slowing to 55 below 40\,cm, until the forward distance falls below 11\,cm, and turns
+        until the bearing is within 2 degrees.
+  \item \textbf{Fork lifting and load pickup.} The fork is driven UP at PWM 140 for a fixed 5\,s,
+        with the command repeated every 0.25\,s so that the 800\,ms watchdog does not trip,
+        and is then stopped (LS).
+  \item \textbf{Transport to the destination.} A second Nav2 goal takes the robot, with the load
+        raised, to the destination pose; the step ends at the goal or when the destination
+        marker is seen within 150\,cm.
+  \item \textbf{Destination marker detection and verification.} The approach accepts only the
+        destination marker ID given for the task. If that marker is not found after the search
+        sweeps, the mission ends with FAILED and the fork is not lowered.
+  \item \textbf{Fork lowering and load placement.} After the same alignment as in step 3, the fork
+        is driven DOWN for 5\,s and stopped, and the mission reports DONE.
+\end{enumerate}
+
+{\small
+\begin{xltabular}{\linewidth}{|L{4.0cm}|L{4.4cm}|Y|}
+\caption{Parameters of the as-built pick-and-place mission (dashboard/app.py, latest branch)}\\
+\hline\hrow
+\textbf{Parameter} & \textbf{Value} & \textbf{Use}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Parameter} & \textbf{Value} & \textbf{Use}\\\hline
+\endhead
+Control period / stale frame & 0.10\,s / 0.50\,s & Loop rate; older detections are ignored\\\hline
+Alignment threshold / final centring & 5\,deg / 2\,deg & Turn in place above the threshold\\\hline
+Turn PWM left / right & 75 / 60 & Compensates the turning bias\\\hline
+Drive PWM / slow PWM / slow distance & 90 / 55 / 40\,cm & Straight approach\\\hline
+Stop distance (forward) & 11\,cm & Camera-to-marker distance at the end of the approach\\\hline
+Search & 1.5\,s wait, 2 sweeps of 1.2\,s steps at PWM 45 & Then FAILED\\\hline
+Fork & PWM 140 for 5\,s, then LS & UP at pick-up, DOWN at drop; no end stops\\\hline
+Early switch from Nav2 & marker within 150\,cm & Ends the navigation step\\\hline
+ESP32 errors & 5 consecutive & Approach ends with FAILED\\\hline
+\end{xltabular}
+}
+
+The dashboard also offers the approach alone and a Nav2-plus-approach auto-dock. This
+first implementation has three known limits: the approach removes only the bearing error,
+so the robot ends pointing at the marker centre but not necessarily square to the load face;
+the lift is timed, without end stops; and each run is shown in the dashboard but not written
+to a log. The reference design of Section~3.11 addresses all three. Because no run is
+logged, the success rate, cycle time and placement error of the mission are not known
+(Section~4.7.3).
+
+\subsection{Observations from the code review}
+Reading the repository code against the design gave the following points. They are listed
+so that they can be fixed before the measurements of Chapter~4 are taken.
+\begin{enumerate}
+  \item \textbf{Focal length for marker distance.} On main the dashboard uses the focal length of
+        the rectified projection matrix P1 (1716.9 pixels) although the stream is not
+        rectified; the unrectified K1 gives 1561.7 pixels, so the reported distance is about
+        10\,\% too large ($1716.9 / 1561.7 = 1.099$). The latest branch uses K and the distortion
+        coefficients instead, and its range scale is set by measurement.
+  \item \textbf{Camera release.} On main the camera is closed when no browser has watched the
+        stream for 5\,s. The marker approach of the latest branch keeps the camera open
+        while it runs.
+  \item \textbf{Cancel button.} The /api/navigate/cancel handler stops the ESP32 but builds the
+        zero-velocity command without running it, and does not cancel the Nav2 goal, so
+        Nav2 can resume driving. This is unchanged on the latest branch.
+  \item \textbf{No fork end stops.} There are no limit switches or timeout in the firmware. The
+        mission lifts for a fixed 5\,s, so the motor can stall at the end of travel or stop short of
+        it, depending on load and battery voltage.
+  \item \textbf{Footprint setting.} The navigation log warns of an inconsistent collision-checking
+        configuration: the costmaps use the rectangular footprint while MPPI has
+        consider\_footprint set to false.
+  \item \textbf{Credentials in the repository.} The Wi-Fi name and password of the hotspot are
+        written in the firmware, which is in a public repository. They are removed from the
+        listing in Appendix~I.
+  \item \textbf{GPIO12.} The right-front direction pin is a strapping pin (Section~3.10.4).
+  \item \textbf{Ending a navigation step.} The mission kills the ros2 action send\_goal process when
+        the marker is seen, and treats any exit of that process as success. Killing the client is
+        not a cancel request, so the Nav2 goal may stay active and its /cmd\_vel, forwarded
+        by the bridge, may compete with the /drive commands of the approach; and an
+        aborted goal also leads to the approach. Both should be checked on the robot (for
+        example in the Nav2 and bridge logs) and fixed by cancelling the goal and checking
+        its result.
+  \item \textbf{Marker during final centring.} The final centring turn uses the nearest marker in
+        view, not the target ID, so a second marker near the station could be used by
+        mistake.
+  \item \textbf{Watchdog stop.} Because the watchdog now ramps the motors down, the stop after
+        a lost link takes up to about 1.55\,s from the last request at PWM 90 (0.8\,s plus 0.75\,s
+        by the code values). Test W1 (Section~4.6.3) must measure this time and the
+        distance travelled.
+\end{enumerate}
+
+\section{Load Handling: Pick-up, Transport and Placement}
+Section~3.10.9 describes the pick-up and placement that the team implemented and
+demonstrated on the robot. This section describes a reference design that extends it with a
+pose-based docking law that also corrects the face angle of the load, insertion measured
+with rf2o odometry, fork limit switches, failure handling and status reporting. The code
+(Appendices J to L, written against the main branch) is a reference implementation: it has
+been checked for syntax, its control law simulated (Section~3.11.8) and its logic run
+against a simulated robot, but it has not been run on the robot, and every distance, gain
+and time in it is a starting value to be tuned.
+
+Four pieces are added:
+\begin{itemize}
+  \item \textbf{Mission node} (\file{mission/pick_place_mission.py}): a ROS~2 Python node that runs one
+        task from start to end.
+  \item \textbf{Station file} (\file{config/mission/stations.yaml}): the approach poses, marker IDs,
+        distances and gains.
+  \item \textbf{Dashboard changes} (diff in Appendix~L, against main): marker pose from the
+        camera, a camera hold flag, mission endpoints, the focal-length correction and the
+        cancel fix. The latest branch already uses /api/mission/start and /api/mission/status
+        for its own mission, so these endpoints must be renamed before both are used.
+  \item \textbf{Firmware changes} (diff in Appendix~J): fork limit switches, a lift timeout and a fault
+        flag.
+\end{itemize}
+
+\subsection{Mission sequence}
+Figure~3.7 shows the sequence. The state names are those of Table~3.4, so the dashboard
+shows the same status strings as the design.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{fig3_7_mission_sequence.jpg}
+  \caption{Pick-up, transport and placement sequence of the mission node}
+\end{figure}
+
+The dashboard starts the mission node with a JSON task such as \{"task\_id": "T-0001",
+"load\_id": "BOX-001", "pickup": "PICKUP-A", "destination": "STORAGE-B"\} (Task
+received). The node looks up the markers, waits for Nav2 and asks the dashboard to keep
+the camera open. Nav2 drives to the approach pose about 0.6\,m in front of the load,
+retrying a failed goal once (Navigating to pickup). The node waits for the load marker,
+turning slowly left and right for up to 12\,s and rejecting other IDs (Target detected). With
+limit switches the fork is first lowered to its limit, and the robot docks in front of the load
+(Section~3.11.4; Pickup started). It drives in by the insertion depth measured with rf2o
+odometry, raises the fork and backs out (Load lifted), and Nav2 drives to the destination
+approach pose (In transit). The destination marker must be seen with the expected ID,
+otherwise the load stays on the forks and the task fails (Destination reached). The robot
+then docks, drives in, lowers the fork, backs out and reports Load placed and Task
+completed.
+
+\subsection{Station and load configuration}
+Stations and loads are described in a YAML file instead of in the code, so that a new
+station needs no code change. Table~3.11 shows the entries for the example task; the
+poses are starting values and must be read off the saved map before the first run.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{4.0cm}|L{4.2cm}|Y|}
+\caption{Entries of config/mission/stations.yaml (starting values)}\\
+\hline\hrow
+\textbf{Entry} & \textbf{Value} & \textbf{Meaning}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Entry} & \textbf{Value} & \textbf{Meaning}\\\hline
+\endhead
+loads: BOX-001 & marker 7 & ArUco ID on the load (\file{vision/aruco_marker_7.png})\\\hline
+PICKUP-A approach & x 1.20, y 0.30, yaw 0.0 & Nav2 goal in the map frame, about 0.6\,m before the load\\\hline
+PICKUP-A insert\_m / retract\_m & 0.12\,m / 0.30\,m & Fork insertion after docking / back-out with load\\\hline
+STORAGE-B marker\_id & 21 & Must be seen before the load is lowered\\\hline
+dock\_distance\_m & 0.30\,m & Camera-to-marker distance at the end of docking\\\hline
+camera\_x\_m, camera\_y\_m & 0.20\,m, 0.00\,m & Camera position relative to base\_link\\\hline
+k\_rho, k\_alpha, k\_beta & 0.5, 1.5, $-0.4$ & Gains of the docking law\\\hline
+v\_max, w\_max, creep\_speed & 0.06\,m/s, 0.35\,rad/s, 0.04\,m/s & Speed limits for docking and insertion\\\hline
+tol\_dist\_m, tol\_yaw\_rad & 0.03\,m, 0.08\,rad & Acceptance of the docked pose\\\hline
+fork speed / timeout & PWM 200 / 12\,s & Fork command and hard time limit\\\hline
+lift\_time\_s, lower\_time\_s & 6\,s, 6\,s & Timed travel, only without limit switches\\\hline
+\end{xltabular}
+}
+
+\subsection{Marker pose from the camera}
+Docking needs the marker's position and the direction its face points, not only its distance.
+The changed dashboard solves the perspective-n-point problem for the four marker
+corners with OpenCV solvePnP (iterative), using K1 scaled by 0.5 to the 640 $\times$ 360
+stream with the principal point moved to $(640 - c_x,\ 360 - c_y)$ for the 180-degree
+rotation, and ignoring lens distortion. It gives the lateral offset $x$ and forward distance $z$ of
+the marker centre and the yaw of the marker face, zero when the marker faces the camera
+squarely:
+\[
+  \mathrm{yaw} = \mathrm{atan2}\left(-R_{13},\ -R_{33}\right)
+\]
+The three values are added to each detection (x\_m, z\_m, yaw\_rad), and the distance
+shown on the dashboard is taken from $z$. The calculation was checked on synthetic
+images made by projecting the project's marker image (marker 7) at known poses: for
+poses of $(x, z, \mathrm{yaw})$ = (0.03\,m, 0.45\,m, 15\,deg), ($-0.06$\,m, 0.70\,m, $-25$\,deg) and (0\,m, 0.35\,m,
+0\,deg) the recovered values were within 4\,mm, 4\,mm and 0.6 degrees. This checks the
+code, not the camera: the real accuracy depends on the calibration (Section~4.7.2) and
+must be measured.
+
+\subsection{Docking controller}
+The robot must end with its forks straight in front of the fork pockets. The docking goal $G$
+is a pose in front of the marker: on the marker normal $n$, at a distance such that the camera
+is dock\_distance\_m (0.30\,m) from the marker, with the robot facing the marker. With $\rho$
+the distance from the robot to $G$, $\alpha$ the angle between the robot heading and the line to $G$,
+and $\beta$ the angle between that line and the final heading (Figure~3.8), the pose-stabilisation
+law for a differential-drive robot \cite{r33} is used:
+\[
+  v = k_\rho\,\rho \qquad\qquad \omega = k_\alpha\,\alpha + k_\beta\,\beta
+\]
+The law is stable for $k_\rho > 0$, $k_\beta < 0$ and $k_\alpha + \tfrac{5}{3} k_\beta - \tfrac{2}{\pi} k_\rho > 0$; with the gains
+of Table~3.11 the last expression is 0.52. $v$ and $\omega$ are limited to 0.06\,m/s and 0.35\,rad/s,
+the robot turns on the spot while $|\alpha| > 0.6$\,rad, and inside 3\,cm of $G$ only the heading is
+corrected.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\linewidth]{fig3_8_docking_geometry.jpg}
+  \caption{Geometry of the docking law in front of the load marker}
+\end{figure}
+
+With a 44.6-degree field of view the marker can leave the image, so $G$ is stored in the
+odometry frame at each sighting and the law runs on rf2o odometry in between. Docking
+fails if the marker is unseen for 12\,s and is accepted within 3\,cm and 0.08\,rad of $G$ in
+three consecutive cycles with the marker visible.
+
+\subsection{Fork insertion, lifting and retraction}
+Close to the load the marker leaves the camera view and the load face blocks the LiDAR
+costmap, so Nav2 behaviours such as DriveOnHeading would refuse to move. The node
+therefore publishes /cmd\_vel directly at 0.04\,m/s and stops after the insertion depth
+measured by rf2o odometry, or after three times the expected time.
+
+The fork is driven through the ESP32 /cmd interface. Because the firmware stops all
+motors after 500\,ms without a command (800\,ms on the latest branch), the node repeats
+the UP or DOWN command every 0.2\,s. With the limit-switch firmware (Appendix~J) the
+move ends when /status reports the limit; without it, the move ends after the calibrated lift
+time. In both cases a hard timeout of 12\,s ends the move with a fault. Table~3.12 lists the
+firmware changes.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{4.0cm}|Y|}
+\caption{Changes to the ESP32 firmware for the fork (Appendix J)}\\
+\hline\hrow
+\textbf{Change} & \textbf{Detail}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Change} & \textbf{Detail}\\\hline
+\endhead
+Limit switch inputs & GPIO34 (upper) and GPIO35 (lower), external 10\,k pull-ups, normally-closed switches to GND\\\hline
+Fail-safe wiring & Input HIGH means at the limit or wire broken; both HIGH sets a fault\\\hline
+Move refused & UP is refused at the upper limit, DOWN at the lower limit, both while a fault is set\\\hline
+Stop at limit & Checked every loop; the fork output is set to zero without the ramp\\\hline
+Lift timeout & 12\,s per move (to be set from the measured travel time, Section~3.8.3)\\\hline
+Fault reset & New action CLR clears the fault\\\hline
+Status & /status adds limUp, limDown and liftFault\\\hline
+Credentials & Wi-Fi name and password replaced by placeholders\\\hline
+\end{xltabular}
+}
+
+These pins differ from the planned pin map of Appendix~A (GPIO16 and GPIO17)
+because the as-built firmware already uses a different set of pins (Table~3.8); GPIO34 and
+GPIO35 are input-only and are free in the as-built assignment.
+
+\subsection{Dashboard interface for missions}
+The diff of Appendix~L adds endpoints for starting, aborting and reporting the status of a
+mission, a camera hold flag so that the camera stays open without a browser viewer, and
+the marker pose (x\_m, z\_m, yaw\_rad) in the camera status; abort sends X (hard stop) to
+the ESP32.
+
+\subsection{Failure handling}
+Every step has a time limit; on any failure the node publishes zero velocity, stops the fork,
+reports FAILED with the reason and ends. Failures are Nav2 failing twice for a goal, a
+marker not found or lost for 12\,s, docking longer than 40\,s, a straight move short of its
+distance, a fork timeout or fault, and an ESP32 that does not answer. A wrong or missing
+destination marker never leads to lowering the load: against a simulated robot the normal
+task ran from TASK\_RECEIVED to TASK\_COMPLETED, and with destination marker
+21 replaced by 22 the task ended FAILED with the fork not lowered.
+
+\subsection{Simulation of the docking controller}
+The docking loop was simulated with a unicycle model at 10\,Hz using the mission node's
+functions. Start poses were random within the Nav2 goal tolerance (0.55 to 1.05\,m from
+the marker, up to 0.25\,m sideways and 0.25\,rad of heading error), the camera had the
+44.6-degree field of view, marker measurements had standard deviations of 5\,mm
+sideways, 1\,\% of the distance and 2 degrees of yaw, and odometry a random scale error
+of 3\,\% per step.
+
+Of 500 start poses, 108 had the marker outside the field of view at the start; in the mission
+these are handled by the search turn and were not counted. Of the remaining 392 runs,
+389 docked and 3 reached the 40\,s limit. The docked runs took 12.2\,s on average (95th
+percentile 21.1\,s). The final lateral error was 7\,mm on average (95th percentile 19\,mm),
+the heading error 2.8 degrees on average (95th percentile 5.1 degrees), and the camera
+ended 0.316\,m from the marker on average (standard deviation 11\,mm). Figure~3.9 shows
+25 of the paths and the distribution of docking times. With the measurement errors
+doubled, the number of runs that timed out rose, so the camera accuracy, the camera
+position on the robot, the insertion depth and the fork travel times must be measured
+before the reference node is used. The simulation ignores wheel slip, the PWM dead band
+of the bridge and the delay of the Wi-Fi link, so it shows that the control law and the code
+are sound, not how the robot will perform.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig3_9_docking_sim.jpg}
+  \caption{Simulated docking runs: paths of base\_link (left) and docking times of the 389 successful runs (right)}
+\end{figure}
+
+\section{Audio Command Interface (Planned Design)}
+The audio interface lets an operator start, stop and query pick-and-place tasks by voice. It
+is designed but not yet implemented. The design reuses the dashboard functions of the
+as-built mission (Section~3.10.9), so a voice command starts exactly the same mission as the
+dashboard and adds no new motion path. The processing chain is as follows.
+\begin{enumerate}
+  \item \textbf{Audio capture.} A USB microphone on the Jetson (model to be selected) records
+        mono audio.
+  \item \textbf{Activation.} To limit false activations from background speech and motor noise, a
+        command is accepted only after a wake word (``Forklift'') or while a push-to-talk
+        button on the dashboard is held.
+  \item \textbf{Speech recognition.} The utterance is transcribed on the robot by an offline model,
+        for example a small Whisper model \cite{r6}, so that no audio leaves the robot and no
+        internet link is needed. Whether the chosen model meets the latency target on the
+        Jetson is to be measured (Section~4.6.8).
+  \item \textbf{Intent parsing.} A fixed command grammar maps the transcript to one of a few
+        intents with slots (load marker ID, destination station), listed in Table~3.13; station
+        names are resolved to map poses and marker IDs from a station table, which
+        grounds the spoken words in the robot's map \cite{r4}.
+  \item \textbf{Confirmation and feedback.} Except for STOP, the robot repeats the parsed
+        command by speech synthesis and acts only after the operator answers ``yes'';
+        mission state changes are announced in the same way.
+  \item \textbf{Execution.} Each intent calls an existing dashboard endpoint of the latest branch
+        (Section~3.10.9).
+\end{enumerate}
+
+{\small
+\begin{xltabular}{\linewidth}{|L{4.4cm}|L{3.2cm}|Y|}
+\caption{Planned voice commands and the dashboard functions they call (not yet implemented)}\\
+\hline\hrow
+\textbf{Spoken command (example)} & \textbf{Intent} & \textbf{Dashboard action}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Spoken command (example)} & \textbf{Intent} & \textbf{Dashboard action}\\\hline
+\endhead
+``Forklift, pick box seven and take it to storage B'' & START (load 7, destination B) & Confirmation, then POST /api/mission/start with the station poses and marker IDs\\\hline
+``Forklift, stop'' & STOP & POST /api/estop: stops the mission threads, sends X to the ESP32 and publishes zero velocity; no confirmation\\\hline
+``Forklift, cancel'' & CANCEL & POST /api/mission/stop\\\hline
+``Forklift, status'' & STATUS & GET /api/mission/status; the state is read out\\\hline
+``Yes'' / ``No'' & CONFIRM / REJECT & Starts or discards the pending command\\\hline
+\end{xltabular}
+}
+
+The audio interface is a convenience, not a safety function. A recognised STOP acts at
+once, but a missed or late recognition must never be relied on: the hardware emergency
+stop and the firmware watchdog remain the safety functions (Section~2.10). The main
+open questions are those identified for spoken interaction with robots in general \cite{r5}:
+recognition under motor and background noise and at a distance, the response time of the
+whole chain on the Jetson, and the rate of false activations. The tests of Section~4.6.8 are
+planned to measure them.

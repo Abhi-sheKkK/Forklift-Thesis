@@ -1,0 +1,291 @@
+% =====================================================================
+\chapter{Conclusion and Future Scope}
+% =====================================================================
+
+\section{Conclusion}
+This project built a low-cost autonomous forklift robot and designed an audio command
+interface for it. The as-built robot maps its test area with SLAM Toolbox, localises with
+AMCL and LiDAR-only odometry, is driven by Nav2 with MPPI, and drives its motors
+through an ESP32 over Wi-Fi (Section~3.10). On this base an autonomous pick-and-place
+mission was implemented and demonstrated on the physical robot: Nav2 navigation to the
+pickup, ArUco detection and alignment, timed fork lifting, transport, a destination marker
+check and placement (Section~3.10.9). The mission has not yet been logged or measured,
+so its reliability remains to be quantified (Section~4.7.3). A reference mission node with a
+pose-based docking law, limit switches and failure handling was verified in simulation
+(Section~3.11).
+
+The audio interface (Section~3.12) is designed to let an operator start, stop and query tasks
+by voice through offline recognition, a fixed command grammar and spoken
+confirmation, while the hardware emergency stop and the watchdog remain the safety
+functions; it has not yet been implemented. Adaptive placement of AI models across the
+CPU, GPU and an edge accelerator was designed during the project and is presented as
+future work in Section~5.3.
+
+\textbf{Key contributions.} The work makes the following contributions: (i) a low-cost forked
+mobile robot design with a documented circuit, bill of materials and ESP32 firmware
+architecture, and an as-built navigation system on that robot; (ii) a split of responsibilities
+between the Jetson and the ESP32, with limit switches, a motion timeout, a
+communication watchdog and an independent emergency stop in the design; (iii) an
+autonomous pick-and-place mission implemented and demonstrated on the physical
+robot, from navigation and marker-based alignment to timed lifting, transport, a
+destination marker check and placement, together with a reference implementation that
+adds pose-based docking, limit switches and failure handling and was verified in
+simulation; and (iv) the design of an audio command interface that maps spoken
+commands to the robot's existing mission functions with confirmation and a separate
+safety path, together with a test method for it.
+
+\textbf{Lessons from the design.} First, the electrical design must be reviewed for pin and supply
+consistency before assembly: four encoders, two drivers, the fork and the sensors quickly
+exhaust the ESP32 GPIOs, which led to an I/O expander for slow direction signals in the
+planned design (Appendix~A). Second, small geared motors limit mass and payload, so
+the torque margin must be checked against the datasheet early (Section~3.8). Third, the
+estimated power budget (Table~3.3, assumed values) is dominated by the compute
+electronics; if measurement confirms this, energy-aware placement of AI workloads
+(Section~5.3) is a worthwhile topic.
+
+\section{Future Scope}
+\begin{itemize}
+  \item \textbf{Audio interface.} Implement the design of Section~3.12 on the Jetson, select the
+        microphone and recognition model, and run the tests of Section~4.6.8.
+  \item \textbf{Adaptive AI model orchestration.} Implement and evaluate the orchestrator of
+        Section~5.3: prepare the three detector variants (Section~3.5.6), profile them
+        (Section~5.3.4) and compare the orchestrator with fixed assignments (Section~5.3.8).
+  \item \textbf{Load handling on the robot.} Log every run of the pick-and-place mission, install
+        the firmware changes of Appendix~J, measure the fork travel and run the pick-up
+        and placement tests of Sections 4.6.6 and 4.6.7.
+  \item \textbf{Learning-based and finer-grained orchestration.} Replace the hand-designed score
+        with a reinforcement-learning or bandit policy trained on logged latency, power and
+        accuracy data, predict load a few seconds ahead, split a single network across
+        devices (for example early layers on the TPU and later layers on the GPU) and
+        select model size or input resolution dynamically.
+  \item \textbf{Platform extensions.} Pallet pose estimation, human and forklift detection and 3D
+        sensing; a stronger chassis with a load cell and a higher lift; multi-robot task
+        allocation and traffic management (for example VDA 5050 or Open-RMF);
+        state-of-charge estimation with current sensing and energy-aware routing; integration with
+        warehouse systems and a simulation twin (Gazebo or Isaac Sim); and evaluation on
+        other platforms such as the Jetson Orin NX or a Raspberry Pi with a Hailo or Coral
+        accelerator.
+  \item \textbf{Safety.} Add a safety-rated LiDAR or bumper, a hardware safety relay,
+        speed-and-separation monitoring and compliance with AGV safety standards.
+\end{itemize}
+
+\section{Proposed Adaptive AI Model Orchestration (Future Work)}
+This section records the design of an adaptive AI model orchestrator that was developed
+during the project but is not part of the implemented robot. Its aim is to decide at run time
+which capability, which model and which processor (Jetson CPU, Jetson GPU or a Coral
+Edge TPU) should run each perception function. The robot's computing load is not
+constant: Nav2, AMCL, rf2o and the drivers use the CPU, GPU tasks share memory
+bandwidth with the CPU \cite{r11}, a USB accelerator can be unplugged, and the bring-up log
+already shows load-dependent timing (Section~4.7.1). A fixed mapping must be sized
+either for the worst case or for the average case, while the needs also change with the task
+phase: little AI during transport, accurate low-latency detection during alignment, and
+priority for safety-relevant perception near people.
+
+\subsection{Related work}
+Collaborative inference such as Neurosurgeon \cite{r57} splits networks between device and
+cloud, and MLPerf Inference \cite{r58} shows that performance depends strongly on hardware
+and scenario. Closer to this work, Taylor et al.\ \cite{r10} and Sanz Marco et al.\ \cite{r59} select a
+pre-trained network per input on an embedded board, Dagli and Belviranli \cite{r11} map the
+layers of concurrent networks to the accelerators of NVIDIA SoCs while modelling
+shared-memory contention, Ghosh et al.\ \cite{r60,r61} select perception models from the
+needs of a robot task, and Johnsen and Levorato \cite{r62} scale a depth network on a Jetson
+Orin Nano with the navigation context of a simulated drone. None of these chooses
+jointly among the on-board CPU, GPU and an external accelerator, falls back when an
+accelerator disappears, or reserves capacity for safety-critical perception on a ground
+robot that handles loads. Unlike the learned policies of \cite{r10,r59,r62}, the design below
+uses a hand-weighted score, which needs no training data but carries no guarantee of a
+near-optimal choice; and because \cite{r11} shows that contention changes latency, it checks
+deadlines against latency measured at run time.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{2.6cm}|L{2.8cm}|Y|Y|L{2.4cm}|}
+\caption{Comparison of run-time adaptation work with the proposed orchestrator}\\
+\hline\hrow
+\textbf{Work} & \textbf{Platform} & \textbf{What is adapted} & \textbf{Inputs} & \textbf{Evaluation}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Work} & \textbf{Platform} & \textbf{What is adapted} & \textbf{Inputs} & \textbf{Evaluation}\\\hline
+\endhead
+Kang et al.\ \cite{r57} & Mobile device and cloud server & Layer split between device and cloud & Predicted latency or energy, network and server load & DNN benchmarks\\\hline
+Taylor et al.\ \cite{r10}; Sanz Marco et al.\ \cite{r59} & Jetson TX2 & Which pre-trained DNN runs on each input & Input features, accuracy and time target & Image classification (and translation)\\\hline
+Dagli and Belviranli \cite{r11} & NVIDIA Orin, Xavier; Snapdragon 865 & Layer-to-accelerator mapping of concurrent DNNs & Per-layer behaviour, shared-memory contention & Concurrent DNN workloads\\\hline
+Ghosh et al.\ \cite{r60} & Fast local and slow (e.g.\ cloud) models & When to call the slow model & Task accuracy needed, compute cost & Perception; simulated rover navigation\\\hline
+Ghosh et al.\ \cite{r61} & Robot control loop & Sequence of perception models & Control cost, perception time & Multi-step control tasks\\\hline
+Johnsen and Levorato \cite{r62} & Jetson Orin Nano, hardware in the loop & Width of a depth network & Navigation context; energy in the reward & Simulated drone (AirSim)\\\hline
+Proposed orchestrator (future work) & Jetson Orin Nano CPU and GPU, Coral USB TPU & Model and processor & Task phase, utilisation, latency, accelerator availability, battery (simulated), safety priority & Designed; experiment specified (Section~5.3.8)\\\hline
+\end{xltabular}
+}
+
+\subsection{Placement problem and policy}
+With several models and several devices, the placement problem is: choose for each
+active function $f$ a model $m_f$ and a device $d_f$ so as to maximise the total utility while
+satisfying the deadlines and the capacity of each device,
+\begin{gather*}
+  \max \sum_{f} \Big[\, w_a\,A(m_f) - w_l\,L(m_f, d_f) - w_e\,E(m_f, d_f) \,\Big]\\
+  \text{subject to}\quad L(m_f, d_f) \le D_f \ \ \forall f
+  \qquad\text{and}\qquad \sum_{f \text{ on } d} u(m_f, d) \le U_{\max}(d) \ \ \forall d
+\end{gather*}
+where $A$ is accuracy, $L$ latency, $E$ energy, $u$ the utilisation caused by a function and
+$U_{\max}(d)$ the allowed load of device $d$. This is a multiple-choice knapsack problem with
+one capacity constraint per device \cite{r63}. The instance is small (a few functions, three
+devices, two or three models each), so exhaustive search finds the optimum in negligible
+time.
+
+Classical utilisation bounds for EDF and rate-monotonic scheduling \cite{r64} assume
+independent periodic tasks on one preemptive processor, which Linux processes, GPU
+kernels and the Edge TPU are not, so utilisation is used only as an indicator and each
+deadline is checked against measured latency. Of the possible policies (static rules,
+threshold rules, weighted scoring after hard constraints, and model-predictive or
+learning-based policies such as bandits with UCB \cite{r65}), weighted scoring is chosen because it is
+transparent and can include task phase and battery level. To avoid thrashing, a new
+assignment must beat the current one by a margin $h$, a minimum dwell time $t_{\mathrm{dwell}}$
+applies between changes, and signals are filtered as $u_f(k) = \beta\,u(k) + (1 - \beta)\,u_f(k-1)$.
+
+\subsection{Architecture}
+The orchestrator is designed as a ROS~2 node with five components, shown in Figure~5.1:
+a system monitor (CPU, GPU and memory utilisation and temperature from \file{/proc/stat} and
+the Jetson telemetry, Coral availability by USB enumeration and a heartbeat inference,
+battery voltage and task phase); a model registry (variants, files, supported devices, input
+sizes and deadlines per function); a profile store (accuracy, latency and energy per
+model-device pair, with latency updated online by an exponential moving average); a policy
+engine (constraints, scores and the decision to migrate, Section~5.3.5); and a backend
+manager that starts, warms up and stops the TensorRT, Edge TPU and CPU workers and
+routes camera frames to the active one. Only the policy engine exists, as reference code in
+Appendix~C.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{fig5_1_orchestrator.jpg}
+  \caption{Decision cycle of the adaptive AI model orchestrator}
+\end{figure}
+
+\subsection{Offline profiling}
+Before deployment each model variant (a TensorRT FP16 detector for the GPU, an Edge
+TPU-compiled quantised model and a small TensorFlow Lite model for the CPU) is
+profiled on every device that can run it: after a warm-up of at least 50 inferences, the
+evaluation set gives the accuracy and the mean, 95th-percentile and maximum latency,
+and an external meter gives the energy per inference as loaded minus idle power divided
+by throughput, with the system idle, with navigation running and under GPU stress. From
+vendor documentation \cite{r27,r28} the GPU is expected to be the most accurate and fastest
+at higher power and the Edge TPU the most power-efficient; these are hypotheses to be
+tested.
+
+\subsection{Decision logic}
+At every decision period $T_d$ the policy engine does the following.
+
+\textbf{Step 1: choose the active functions.} A table selects the needed perception and navigation
+functions from the task phase, for example only the LiDAR safety monitor during
+transport and the marker detector at full rate during alignment.
+
+\textbf{Step 2: apply hard constraints.} A candidate (model $m$, device $d$) is removed if the
+device is unavailable, the model is unsupported, the estimated latency $L(m, d)$ exceeds the
+deadline $D_f$, or the device would exceed its utilisation limit.
+
+\textbf{Step 3: compute the score.} The remaining candidates are scored with normalised
+quantities in the range 0 to 1,
+\[
+  S(m, d) = w_a\,A_n(m) - w_l\,L_n(m, d) - w_u\,U_n(d) - w_e\,E_n(m, d)
+\]
+where $A_n$ is the accuracy divided by the highest accuracy in the registry, $L_n$ is the
+expected latency divided by the deadline, $U_n$ is the current filtered utilisation of the
+device and $E_n$ is the energy per inference divided by the highest in the registry. The
+weights depend on the task phase, as in Table~5.2, and on the battery: below a battery
+threshold (for example 30\,\%) the energy weight is doubled and all weights are
+renormalised so that they sum to one.
+
+{\small
+\begin{xltabular}{\linewidth}{|Y|L{2.3cm}|L{2.3cm}|L{2.6cm}|L{2.2cm}|}
+\caption{Initial weights per task phase (design values)}\\
+\hline\hrow
+\textbf{Task phase} & \textbf{$w_a$ (accuracy)} & \textbf{$w_l$ (latency)} & \textbf{$w_u$ (utilisation)} & \textbf{$w_e$ (energy)}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Task phase} & \textbf{$w_a$ (accuracy)} & \textbf{$w_l$ (latency)} & \textbf{$w_u$ (utilisation)} & \textbf{$w_e$ (energy)}\\\hline
+\endhead
+Idle or charging & 0.10 & 0.10 & 0.20 & 0.60\\\hline
+Line following transport & 0.15 & 0.20 & 0.20 & 0.45\\\hline
+Free navigation & 0.30 & 0.25 & 0.25 & 0.20\\\hline
+Alignment and pickup & 0.40 & 0.35 & 0.15 & 0.10\\\hline
+Placement & 0.40 & 0.35 & 0.15 & 0.10\\\hline
+Person detected nearby & 0.45 & 0.40 & 0.10 & 0.05\\\hline
+\end{xltabular}
+}
+
+\textbf{Step 4: decide with hysteresis.} The best candidate replaces the current assignment only
+if its score is higher by at least the margin $h$ and the current assignment has been active
+for at least $t_{\mathrm{dwell}}$. Otherwise the assignment is kept.
+
+\textbf{Step 5: migrate.} Frames are routed to the new worker from the next frame if it is in
+warm standby; otherwise it is started and warmed up while the old worker continues, so
+the perception output has no gap. Every migration is logged with its time, reason and
+scores.
+
+\textbf{Step 6: safety priority.} Functions marked as safety-critical (obstacle and person
+detection) are evaluated first and are allowed to reserve a minimum fraction of a device,
+which the other functions cannot use. If no candidate satisfies the deadline of a
+safety-critical function, the orchestrator does not wait: it requests a speed reduction or a stop
+through the safety layer.
+
+\subsection{Fallback and fault handling}
+A device is marked unavailable when an inference call fails, its heartbeat is lost or its
+latency exceeds the deadline in several consecutive frames, and its functions move at
+once, without hysteresis, to the next candidate, usually GPU, then TPU, then CPU. It
+returns after passing the heartbeat tests for a recovery period. If all AI devices fail, the
+robot continues with marker decoding, LiDAR navigation and line following and reports
+a degraded mode.
+
+\subsection{Parameters and overhead}
+{\small
+\begin{xltabular}{\linewidth}{|Y|L{2.5cm}|L{4cm}|}
+\caption{Initial orchestrator parameters (design values)}\\
+\hline\hrow
+\textbf{Parameter} & \textbf{Symbol} & \textbf{Initial value}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Parameter} & \textbf{Symbol} & \textbf{Initial value}\\\hline
+\endhead
+Decision period & $T_d$ & 0.5\,s\\\hline
+Hysteresis margin & $h$ & 0.10 (score units)\\\hline
+Minimum dwell time & $t_{\mathrm{dwell}}$ & 5\,s\\\hline
+Filter factor for utilisation & $\beta$ & 0.3\\\hline
+Battery threshold for energy weighting & -- & 30\,\%\\\hline
+Heartbeat period for the Coral & -- & 1\,s\\\hline
+Consecutive misses before fall back & -- & 5 frames\\\hline
+\end{xltabular}
+}
+
+The decision involves only a few candidate pairs, so monitoring at 2\,Hz is the dominant
+cost of the orchestrator; its CPU use and decision time are to be measured in the
+experiments of Section~5.3.8.
+
+\subsection{Planned evaluation}
+To measure the benefit, three baselines are defined: all models on the GPU, all models on
+the TPU, and all models on the CPU. Each configuration of Table~5.4 is run at least five
+times with the same task script, disturbances and Jetson power mode. The disturbances
+are (a) 60\,s of synthetic GPU load, (b) 60\,s of CPU load, (c) the Coral TPU disconnected
+for 30\,s, (d) the battery threshold crossed in software and (e) a person entering the safety
+zone. The node logs the task phase, function, model, device, latency, utilisations, power,
+battery and every migration with its reason; power comes from an inline DC meter on the
+battery sampled at least once per second, and latency is taken at the worker output with a
+monotonic clock.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{2.6cm}|L{3.0cm}|Y|L{2.6cm}|}
+\caption{Planned comparison of the orchestrator with fixed assignments (not yet run)}\\
+\hline\hrow
+\textbf{Configuration} & \textbf{What runs} & \textbf{Metrics to be recorded per run} & \textbf{Status}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Configuration} & \textbf{What runs} & \textbf{Metrics to be recorded per run} & \textbf{Status}\\\hline
+\endhead
+All on GPU & Model A on the Jetson GPU & Mean and 95th percentile latency, deadline-miss rate, CPU and GPU utilisation, power, perception accuracy, energy over the run (inline meter), migrations & Proposed\\\hline
+All on Coral TPU & Model B on the Coral TPU & Same & Proposed\\\hline
+All on CPU & Model C on the Jetson CPU & Same & Proposed\\\hline
+Adaptive orchestrator & Decision core of Appendix~C with live monitors & Same, plus decision time and CPU use of the orchestrator & Proposed; reference code only, not run on the robot\\\hline
+\end{xltabular}
+}
+
+\textbf{Discussion.} The orchestration experiments of Section~5.3.8 have not been carried out, so
+no claim is made about the benefit of the orchestrator over fixed assignments. Table~5.4
+lists the quantities to be reported, and the stress scenarios are to be shown as time series
+of device assignment, latency and utilisation.

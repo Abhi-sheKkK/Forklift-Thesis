@@ -1,0 +1,406 @@
+% =====================================================================
+\chapter{Results and Discussions}
+% =====================================================================
+
+This chapter separates four kinds of evidence, and every table states which kind each
+entry is:
+\begin{itemize}
+  \item \textbf{Repository evidence from the robot.} Logs of the bring-up session of 20 November
+        2026, the saved map and the calibration images committed to the project repository
+        (Sections 4.7.1 and 4.7.2). These are the only measurements taken on the physical
+        robot.
+  \item \textbf{Simulation.} The docking controller and the mission logic of Section~3.11, run
+        against a simulated robot (Section~4.7.4). These results show that the control law and
+        the code behave as designed under the modelled errors; they are not measurements
+        of the robot.
+  \item \textbf{Demonstrated on the robot, not logged.} The autonomous pick-and-place mission of
+        Section~3.10.9, which the team has run on the physical robot, and the earlier runs in
+        which the robot reached the box. No log, video or measurement of them is
+        committed, so they show that the functions are implemented and work on the robot,
+        but give no success rate, timing or accuracy.
+  \item \textbf{Proposed experiments.} Everything else in Tables 4.1 and 4.2, with the procedures
+        of Section~4.6. None of them has been carried out. In particular, the audio interface
+        has not yet been implemented, and the adaptive orchestrator is future work
+        (Section~5.3).
+\end{itemize}
+
+\section{Experimental Setup and Test Conditions}
+\textbf{Platform.} 4WD forked mobile robot with a purchased low-profile fork driven by a 12\,V,
+10\,RPM motor, Jetson Orin Nano running ROS~2 Jazzy, ESP32 development board
+connected over Wi-Fi, RPLIDAR C1 and a pair of CSI cameras. The Coral USB TPU, the
+BNO086 IMU, the wheel encoders and the IR line array of the design are not yet
+connected (Table~3.6).
+
+\textbf{Environment.} The mapped laboratory area of 6.6\,m $\times$ 5.4\,m (Section~4.7.1). The pickup
+station PICKUP-A and the destination STORAGE-B are marked with ArUco markers of
+the DICT\_4X4\_50 dictionary (Sections 3.10.9 and 3.11.2). The floor type and lighting are
+recorded with each test.
+
+\textbf{Loads.} Boxes with fork pockets. The mass of each load and the pocket clearance are
+recorded with the pick-up and placement tests.
+
+\textbf{Software versions.} ROS~2 Jazzy with Nav2 on the Jetson Orin Nano; the Ubuntu,
+JetPack and Nav2 versions and the ESP32 firmware commit are recorded with each test.
+
+\textbf{Audio tests.} The microphone, the recognition model and the command set of Section~3.12
+are to be fixed before the audio tests of Section~4.6.8.
+
+\textbf{Repetitions.} The number of repetitions of each test is given in its procedure in
+Section~4.6; the mean and standard deviation are to be reported.
+
+\section{Node-level Tests}
+{\small
+\begin{xltabular}{\linewidth}{|L{2.2cm}|L{3.2cm}|L{2.4cm}|L{1.5cm}|Y|}
+\caption{Module-level tests: targets, results and evidence (--- = no result yet)}\\
+\hline\hrow
+\textbf{Module} & \textbf{Metric} & \textbf{Target} & \textbf{Result} & \textbf{Evidence / status}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Module} & \textbf{Metric} & \textbf{Target} & \textbf{Result} & \textbf{Evidence / status}\\\hline
+\endhead
+Wheel speed control & Steady-state speed error & below 5\,\% & --- & Proposed; needs encoder firmware (Appendix~B)\\\hline
+Wheel speed control & Settling time to step command & to be set & --- & Proposed; needs encoder firmware (Appendix~B)\\\hline
+Wheel odometry & Straight-line distance error over 3\,m & below 3\,\% & --- & Proposed; needs encoder firmware (Appendix~B)\\\hline
+IMU (BNO086) & Heading drift over a test run & to be set & --- & Proposed; IMU not read by the as-built firmware\\\hline
+Fork lift & Raise time, lower to upper limit & to be set & --- & Proposed; the as-built mission lifts for a fixed 5\,s (Section~3.10.9)\\\hline
+Fork lift & Lift height & 20--50\,mm & --- & Proposed; can be measured with a ruler now\\\hline
+Fork lift & Limit-switch repeatability & to be set & --- & Proposed; needs limit switches (Appendix~J)\\\hline
+Fork safety & Timeout trigger on blocked travel & to be set & --- & Proposed; needs the timeout (Appendix~J)\\\hline
+Marker detection & Detection rate vs distance and angle & above 95\,\% at working range & --- & Proposed; detector is built (Section~3.10.7)\\\hline
+Line following & Mean lateral error & to be set & --- & Proposed; IR array not built\\\hline
+LiDAR & Scan rate / sample rate & 10\,Hz (driver setting) & 10\,Hz / 5\,kHz & Repository evidence (Section~4.7.1)\\\hline
+LiDAR & Obstacle detection range & to be set & --- & Proposed\\\hline
+ESP32 watchdog (W1) & Time from last /cmd or /drive request to motor stop & 800\,ms then ramp (latest branch); 500\,ms on main & --- & Implemented in as-built firmware; not yet tested\\\hline
+Bridge timeout (W2) & Time from last /cmd\_vel to stop request & 0.40\,s (bridge setting) & --- & Implemented in as-built bridge; not yet tested\\\hline
+Software stop (W4) & Time from /emergency\_stop to motor stop & to be set & --- & Implemented in as-built bridge and firmware; not yet tested\\\hline
+\end{xltabular}
+}
+
+\textbf{Discussion.} Only the LiDAR row has a result, from the driver log. The watchdog, bridge
+timeout and software stop can be tested now (W1, W2, W4 of Section~4.6.3); the other
+rows need firmware or hardware not yet installed (Table~3.6).
+
+\section{Task-level and Network-level Tests}
+At system level the planned tests combine the robot, the Wi-Fi link to the dashboard and,
+in Section~4.6.8, the audio interface. None of them has been run.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{5.2cm}|L{1.4cm}|Y|}
+\caption{End-to-end task metrics (BOX-001 \ra{} PICKUP-A \ra{} STORAGE-B)}\\
+\hline\hrow
+\textbf{Metric} & \textbf{Result} & \textbf{Evidence / status}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Metric} & \textbf{Result} & \textbf{Evidence / status}\\\hline
+\endhead
+Number of trials & --- & Proposed (Section~4.6.7)\\\hline
+Task success rate & --- & Proposed; the mission is demonstrated on the robot but not logged (Section~4.7.3)\\\hline
+Mean task completion time & --- & Proposed\\\hline
+Mean pickup alignment error & --- & Proposed; simulated docking errors in Table~4.5\\\hline
+Wrong-destination rejection (marker mismatch test) & --- & Proposed; the as-built mission approaches only the destination ID (Section~3.10.9); simulated test: FAILED, fork not lowered (Section~4.7.4)\\\hline
+Fork faults / timeouts & --- & Proposed; needs the changes of Appendix~J\\\hline
+Human interventions & --- & Proposed\\\hline
+Status message latency to dashboard (Wi-Fi) & --- & Proposed\\\hline
+Messages lost & --- & Proposed\\\hline
+\end{xltabular}
+}
+
+\section{Qualitative Observations and Limitations}
+The observations made during bring-up are reported in Section~4.7. The design and the
+as-built system have the following limitations. The low-lift fork carries light loads and
+cannot stack. The 2D LiDAR sees one plane, so low or overhanging obstacles may be
+missed. Skid-steer wheel odometry suffers from slip, so the as-built robot uses
+LiDAR-only odometry (rf2o) and does not yet use the IMU. The audio interface is not yet built,
+so its accuracy in the noise of a working area is unknown. Markers need a clear line of
+sight and adequate lighting, and the camera sees only 44.6 degrees horizontally. One
+robot and one 6.6\,m $\times$ 5.4\,m area were used, so multi-robot traffic and large environments
+are outside the work. The robot has no battery measurement. Finally, the code review of
+Section~3.10.10 found open defects (cancel button, ending of the navigation step, timed
+lift without end stops, GPIO12 strapping pin; on main also the marker focal length and
+camera release) that must be fixed before the measured experiments.
+
+\section{Comparative Position}
+Commercial under-carry and pallet AMRs offer higher payload, certified safety functions
+and fleet management; this prototype, at about INR 43,000 in additional hardware
+(Appendix~D), is a low-cost research and teaching platform.
+
+\section{Detailed Test Procedures}
+The procedures below define how each result is obtained; each test records the date,
+software commit, battery voltage, floor and load. With the as-built firmware only the
+marker test (4.6.4), the navigation part of 4.6.5 and W1 to W4 of 4.6.3 can be run; the
+other tests need the encoder firmware (Appendix~B), the changes of Appendix~J, or the
+audio interface of Section~3.12.
+
+\subsection{Drive calibration and speed control}
+These tests need the encoder firmware of Appendix~B and its telemetry. The distance
+factor is set from five 3.0\,m runs in each direction measured with a tape; \Beff{} from
+in-place 360-degree rotations in both directions until the IMU yaw change agrees within 2
+degrees; the wheel step response from a 0 to 0.2\,m/s step with the wheels lifted, recorded
+at 100\,Hz for 2\,s (rise time, overshoot, 2\,\% settling time and steady-state error); and
+odometry drift from four 1\,m squares in each direction, with and without the EKF.
+
+\subsection{Fork mechanism and safety logic}
+These tests need the changes of Appendix~J. Lift time and fork height are recorded for 20
+cycles in each direction, with and without the nominal load, and the spread of the height
+at which the limit switch triggers gives its repeatability. For the timeout test the upper
+limit signal is disconnected (or the mechanism blocked safely at reduced power) while
+UP is commanded; the stop time is recorded, and the fault must be reported and must
+block a restart until it is cleared. Opening the wire of a normally-closed switch at rest
+must raise a fault and refuse motion in that direction.
+
+\subsection{Watchdog, link-loss and stop tests}
+The as-built robot sends every drive and fork command to the ESP32 as an HTTP request
+over Wi-Fi (Section~3.10.4), so these tests interrupt that request stream. Each test starts
+with the wheels lifted at a fixed PWM (about 75, the bridge value at the Nav2 speed
+limit), is repeated on the floor only after it passes and is run at least ten times. Stop times
+are read from the ESP32 serial monitor (``WATCHDOG FAILSAFE'') or from video, and
+the last accepted request from a log of the sending script.
+
+\textbf{W1 Firmware watchdog (link loss).} A test script sends /drive requests every 0.25\,s, as
+the bridge does. The stream is then cut without a clean shutdown: the script is killed
+(kill -9), or the Wi-Fi hotspot is switched off. Record the time from the last accepted request to
+the start of the stop and to standstill, and check that the motors do not restart when the
+link returns until a new command is sent. The firmware is set to begin a ramped stop after
+800\,ms on the latest branch (FAILSAFE\_MS; 500\,ms with an immediate stop on main);
+the test checks the firmware that is flashed.
+
+\textbf{W2 Bridge command timeout.} With the bridge running and the robot driven by
+/cmd\_vel, stop the publisher (for example the teleoperation node). The bridge is set to
+command zero speed when /cmd\_vel has been silent for 0.40\,s; confirm the stop request
+in the bridge log and the applied PWM of zero on /status.
+
+\textbf{W3 Clean shutdown.} Stop the bridge with Ctrl-C and check that it sends a final stop
+request and that the motors stop. This test shows why W1 must kill the sender instead of
+closing it.
+
+\textbf{W4 Software emergency stop.} Publish true on /emergency\_stop; the bridge sends
+/cmd?a=X and the firmware stops all motors without the ramp. Record the time from the
+publication to the motor stop. Also test the X command from the dashboard.
+
+\textbf{W5 Hardware emergency stop (only if fitted).} The design has a switch that removes the
+battery supply to all converters (Section~3.3); the repository does not show whether it is
+fitted. If it is, press it while the motors run and confirm with a multimeter or oscilloscope
+that the converter inputs lose power, measure the distance travelled after the press on the
+floor, and check that the robot does not restart when the switch is released.
+
+\textbf{Planned UART design.} The serial watchdog of the reference firmware (Appendix~B) is
+tested in the same way once that firmware and the UART link of Appendix~A are
+installed; it does not apply to the as-built robot.
+
+\subsection{Marker detection}
+The ArUco markers used on the robot (Sections 3.10.9 and 3.11.2) on a box and on
+station signs are read at 0.3 to 2.0\,m in 0.25\,m steps, at 0, 15, 30 and 45 degrees and
+under normal, dim and glare lighting, with at least 50 frames per condition, recording the
+success rate, decode time and range error against a tape; 20 wrong markers test the
+rejection. The printed marker size is recorded, since the range scale in \file{config/aruco.json} is
+calibrated.
+
+\subsection{Line following and navigation}
+\textbf{Line following.} (IR array not built) Five laps of a 3\,m straight with 0.5\,m and 1.0\,m
+curves and a junction at 0.2 and 0.4\,m/s, recording the lateral error, line losses and lap
+time.
+
+\textbf{Navigation.} Five goal poses, 10 trials each from different starts, recording success,
+position and heading error (floor marks) and time; then static obstacles and a person
+crossing the path, recording whether the robot stops or replans and the minimum distance.
+Slowing down can be tested only after the zones of Section~3.8.4 are configured.
+
+\subsection{Alignment, pickup and placement}
+With the load offset by up to 10\,cm laterally and 10 degrees in yaw, the alignment is run
+20 times per load type (box, trolley), recording fork entry, final lateral and angular error
+and time; placement is judged by the load ending inside the marked area.
+
+\subsection{End-to-end task tests}
+The task BOX-001 \ra{} PICKUP-A \ra{} STORAGE-B is run 20 times normally and 20 times
+with disturbances (a blocking obstacle, a wrong destination marker, Wi-Fi lost for 30\,s,
+and a low battery simulated by a parameter), with the metrics of Table~4.2.
+
+\subsection{Audio command tests}
+Once the audio interface is built, each command of Table~3.13 is spoken at least 20 times
+by each team member at 0.5, 1 and 2\,m from the microphone, in a quiet room and with
+the drive and fork motors running. The recognition rate, the rate of wrong intents, the
+time from the end of the utterance to the dashboard request and, for STOP, the time to
+motor standstill are recorded; false activations are counted over 30 minutes of normal
+laboratory activity without commands. A wrong intent that would start motion without
+confirmation counts as a failure of the test.
+
+\subsection{Statistical treatment}
+Means, standard deviations and 95th-percentile latencies are reported, differences with
+95\,\% confidence intervals, and success rates with a Wilson interval.
+
+\section{Results Available at the Time of Writing}
+This section reports every result that exists: the bring-up logs, map and calibration images
+(Sections 4.7.1 and 4.7.2), the physical pick-and-place demonstration (Section~4.7.3), the
+simulation results (Section~4.7.4) and their implications (Section~4.7.5).
+
+\subsection{Navigation bring-up session of 20 November 2026}
+The logs in \file{logs/} were written by the dashboard during a session that started at 20:58 on
+20 November 2026 and were committed at 21:16 (commit ``ver 2.7''). Figure~4.1 shows
+the map used, built with SLAM Toolbox: 132 $\times$ 108 cells of 0.05\,m, which is 6.6\,m $\times$ 5.4\,m.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.6\linewidth]{fig4_1_map.jpg}
+  \caption{Occupancy map of the test area (maps/forklift\_map.pgm) with the start pose and the goal of the logged run}
+\end{figure}
+
+The LiDAR driver reported health OK, firmware 1.02, hardware revision 18, standard
+scan mode, 5\,kHz sample rate, 16\,m range and 10\,Hz scan frequency. AMCL received
+the map and the initial pose (0, 0, 0). rf2o laser odometry ran for 74.7\,s and logged 673
+scans. Its output period had a median of 0.101\,s (9.9\,Hz), so it kept up with the scanner
+on average. The execution time per scan is shown in Figure~4.2 and summarised in
+Table~4.3: the median was 34.4\,ms, but 15 scans (2.2\,\%) took longer than the 100\,ms scan
+period, with a maximum of 191.3\,ms; the long times occurred in bursts.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig4_2_rf2o_time.jpg}
+  \caption{rf2o execution time per scan in the logged session: distribution (left) and over time (right)}
+\end{figure}
+
+One navigation goal was sent, to (1.58\,m, 0.31\,m). In the 30\,s that followed, the planner
+failed seven times with ``Failed to create plan with tolerance of 0.5'' while the AMCL start
+of the plan moved from ($-0.16$, 0.02) to ($-0.69$, 0.16), the controller reported 26 times that
+it missed its 10\,Hz rate (lowest 1.14\,Hz), the planner 5 times that it missed its 5\,Hz rate
+(lowest 1.04\,Hz), and the bridge could not reach the ESP32 at 172.19.93.232 (two
+timeouts). The goal was cancelled and did not succeed. The rf2o trace (Figure~4.3) shows
+that the robot moved about 0.33\,m backwards (negative $x$) and turned by about $-90$
+degrees, away from the goal. The bridge log also shows a command of PWM 166 / 129,
+above the current cap of 110, so this session used an earlier bridge setting.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig4_3_rf2o_odom.jpg}
+  \caption{Laser odometry (rf2o) of the logged session: position (left, start green, end red) and heading (right)}
+\end{figure}
+
+{\small
+\begin{xltabular}{\linewidth}{|L{5.0cm}|Y|L{3.6cm}|}
+\caption{Values taken from the repository logs, map and calibration files}\\
+\hline\hrow
+\textbf{Quantity} & \textbf{Value} & \textbf{Source}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Quantity} & \textbf{Value} & \textbf{Source}\\\hline
+\endhead
+Map size and resolution & 132 $\times$ 108 cells, 0.05\,m (6.6\,m $\times$ 5.4\,m) & \file{maps/forklift_map.*}\\\hline
+LiDAR scan rate / sample rate & 10\,Hz / 5\,kHz & \file{logs/lidar.log}\\\hline
+rf2o scans logged & 673 in 74.7\,s & \file{logs/odometry.log}\\\hline
+rf2o output period (median) & 0.101\,s (9.9\,Hz) & \file{logs/odometry.log}\\\hline
+rf2o time per scan: mean (SD) & 40.3\,ms (20.7\,ms) & \file{logs/odometry.log}\\\hline
+rf2o time per scan: median / 95th pct / max & 34.4 / 77.6 / 191.3\,ms & \file{logs/odometry.log}\\\hline
+Scans over 100\,ms & 15 (2.2\,\%) & \file{logs/odometry.log}\\\hline
+Controller rate warnings (10\,Hz target) & 26, lowest 1.14\,Hz & \file{logs/navigation.log}\\\hline
+Planner failures for the goal & 7 in 30\,s, goal not reached & \file{logs/navigation.log}\\\hline
+Stereo baseline & 59.1\,mm & \file{stereo_params.npz}\\\hline
+Left focal length, horizontal FOV & 1561.7\,px, 44.6\,deg & \file{stereo_params.npz}\\\hline
+Calibration pairs used & 17 of 20 & \file{stereo_params.npz}\\\hline
+\end{xltabular}
+}
+
+\textbf{Discussion.} The system started and localised but could not complete a goal. The motion
+away from the goal points to a sign or orientation mismatch; commits titled ``bot
+orientation mapping changed'' and ``speed reduced'' on 27 November, after this log, agree
+with this reading, but no later log is committed to confirm it. Whether the missed rates
+and the rf2o bursts were caused by other load (for example the camera or the browser)
+was not recorded, so CPU and GPU load should be logged with the Nav2 logs in the
+experiments of Section~4.6.
+
+\subsection{Quality of the stereo calibration}
+The calibration was recomputed from the 20 stored pairs with the procedure of
+\file{camera/stereo_calibrate.py}. The same 17 pairs were accepted, with RMS reprojection
+errors of 1.83 pixels (left), 1.81 pixels (right) and 2.01 pixels (stereo) (Table~4.4). These
+are large compared with the sub-pixel errors reachable with many well-spread board
+poses, and a sixth-order distortion term of $-34.6$ and a pink colour cast (Figure~3.6) point
+to too few or too similar poses. About 30 to 40 pairs with the board larger in the image,
+tilted both ways and placed in the corners, on a rigid backing and with k3 fixed to zero,
+should improve it; because the marker pose of Section~3.11.3 uses K1, this directly affects
+docking accuracy.
+
+{\small
+\begin{xltabular}{\linewidth}{|L{5.0cm}|Y|Y|}
+\caption{Stereo calibration results recomputed from the repository images}\\
+\hline\hrow
+\textbf{Quantity} & \textbf{Left} & \textbf{Right / stereo}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Quantity} & \textbf{Left} & \textbf{Right / stereo}\\\hline
+\endhead
+Pairs with corners found & 17 of 20 & 17 of 20\\\hline
+RMS reprojection error & 1.83\,px & 1.81\,px / 2.01\,px (stereo)\\\hline
+Focal length $f_x$, $f_y$ (stored) & 1561.7, 1541.5\,px & 1532.5, 1509.1\,px\\\hline
+Principal point (stored) & (694.2, 329.6)\,px & (694.9, 379.0)\,px\\\hline
+Baseline (stored) & -- & 59.1\,mm\\\hline
+\end{xltabular}
+}
+
+\subsection{Physical pick-and-place demonstration}
+The autonomous pick-and-place mission (Section~3.10.9) has been implemented and
+demonstrated on the physical robot, which has carried a load from the pickup station to
+the destination through the full sequence. The demonstration is recorded in the repository
+history (commit 4a62882 of 8 December 2026) but not in a log, video or measurement, so
+this thesis reports no success rate, cycle time or placement error for it. These are to be
+measured with the procedure of Section~4.6.6 and the end-to-end tests of Section~4.6.7;
+for that purpose the dashboard mission should write its states and messages to a file, as
+the reference mission node does (\file{logs/mission.log}).
+
+\subsection{Simulation results}
+These results come from the simulations of Sections 3.11.7 and 3.11.8 (unicycle model,
+modelled measurement errors, no wheel slip, PWM dead band or Wi-Fi delay) and
+describe the control law and code, not the robot.
+
+{\small
+\begin{xltabular}{\linewidth}{|Y|L{4.6cm}|L{2.6cm}|}
+\caption{Simulation results of the docking controller and the mission logic (not measured on the robot)}\\
+\hline\hrow
+\textbf{Quantity} & \textbf{Value} & \textbf{Source}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{Quantity} & \textbf{Value} & \textbf{Source}\\\hline
+\endhead
+Start poses simulated / with the marker in view & 500 / 392 & Section~3.11.8\\\hline
+Runs docked / reached the 40\,s limit (marker in view) & 389 / 3 & Section~3.11.8\\\hline
+Docking time: mean / 95th percentile & 12.2\,s / 21.1\,s & Section~3.11.8\\\hline
+Final lateral error: mean / 95th percentile & 7\,mm / 19\,mm & Section~3.11.8\\\hline
+Final heading error: mean / 95th percentile & 2.8\,deg / 5.1\,deg & Section~3.11.8\\\hline
+Final camera distance to the marker (target 0.30\,m) & 0.316\,m (SD 11\,mm) & Section~3.11.8\\\hline
+Measurement errors doubled & More runs reached the time limit & Section~3.11.8\\\hline
+Mission logic, normal task & Full sequence TASK\_RECEIVED to TASK\_COMPLETED & Section~3.11.7\\\hline
+Mission logic, wrong destination marker & FAILED; fork not lowered & Section~3.11.7\\\hline
+\end{xltabular}
+}
+
+\subsection{What the measured and simulated results imply}
+\textbf{Navigation works in demonstration but is not yet validated.} The pick-and-place mission
+uses Nav2 to reach both stations on the robot, but the only logged run (Section~4.7.1)
+failed: the planner failed seven times and the robot moved about 0.33\,m backwards and
+turned about $-90$ degrees, away from the goal. The later commits that changed the
+orientation mapping are consistent with a corrected direction error. Logged trials
+(Section~4.6.5) are needed to give a success rate and a goal error.
+
+\textbf{Compute timing already affects navigation.} In the same session the controller fell to
+1.14\,Hz against 10\,Hz and the planner to 1.04\,Hz against 5\,Hz while 2.2\,\% of rf2o scans
+overran their period. Without CPU and GPU logs the cause cannot be identified, and this
+load-dependent timing is one motivation for the future orchestrator (Section~5.3).
+
+\textbf{The Wi-Fi link is safety-relevant.} The bridge reported two timeouts in the logged session,
+and the 800\,ms firmware watchdog, the only protection against a lost link, has not been
+timed, so test W1 (Section~4.6.3) is the most urgent safety test. The simulation, finally,
+supports the design rather than the robot: Table~4.5 shows that the control law converges
+under modelled errors and that the mission logic refuses a wrong destination, but robot
+performance can only be shown by the tests of Sections 4.6.6 and 4.6.7.
+
+\textbf{Camera accuracy limits docking.} The calibration errors of 1.8 to 2.0 pixels (Table~4.4)
+feed the marker pose, and larger measurement errors led to more timeouts in simulation
+(Table~4.5), so the marker pose must be measured against a tape before docking
+tolerances are fixed (Section~4.6.4).
+
+\section{Chapter Summary}
+This chapter separated four kinds of evidence: logged data from the robot (bring-up
+session, map, stereo calibration), the pick-and-place mission demonstrated on the robot
+but not logged, simulation results, and proposed experiments. Against the objectives of
+Section~1.6, the robot is built (objective 1); navigation, marker-based identification with a
+destination check and automatic fork handling (objectives 2 to 4) are implemented and
+demonstrated, within the limits stated in Section~1.6, and await systematic validation; the
+audio interface (objective 5) is designed but not built; and the evaluation (objective 6) is
+specified but not carried out.

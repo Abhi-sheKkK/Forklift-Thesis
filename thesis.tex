@@ -1,0 +1,282 @@
+% =====================================================================
+%  Autonomous Navigation Using a Forked Mobile Robot
+%  B.Tech Project Report -- VJTI, Mumbai (Academic Year 2026-27)
+%  LaTeX version. Works with any engine (run twice for the contents):
+%     pdflatex thesis.tex      (also the Overleaf default)
+%     xelatex  thesis.tex   /  lualatex thesis.tex   /  tectonic thesis.tex
+% =====================================================================
+\documentclass[12pt,a4paper,oneside]{report}
+
+% ---------------- Page layout and fonts ----------------
+\usepackage[a4paper,left=3cm,right=2.5cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{iftex}
+\ifPDFTeX
+  % pdfLaTeX: Times-style text and maths via newtx
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{newtxtext}
+  \usepackage{newtxmath}
+\else
+  % XeLaTeX / LuaLaTeX / Tectonic: OpenType TeX Gyre Termes
+  \usepackage{fontspec}
+  \usepackage{unicode-math}
+  \setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,
+    ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+  \setmathfont{texgyretermes-math.otf}
+\fi
+\usepackage{setspace}
+\onehalfspacing
+\setlength{\emergencystretch}{2em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{8pt plus 2pt minus 1pt}
+
+% ---------------- Packages ----------------
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{xltabular}
+\usepackage{enumitem}
+\usepackage[table]{xcolor}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{tocloft}
+\usepackage{xurl}
+\urlstyle{same}
+\usepackage[hidelinks,hypertexnames=false]{hyperref}
+\usepackage{float}
+
+% ---------------- Headings ----------------
+\titleformat{\chapter}[block]
+  {\centering\LARGE\bfseries}{\chaptertitlename\ \thechapter:}{0.4em}{}
+\titlespacing*{\chapter}{0pt}{0pt}{18pt}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.5em}{}
+\titlespacing*{\section}{0pt}{14pt}{4pt}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{10pt}{2pt}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{1}
+
+% Unnumbered, centred front-matter / back-matter headings
+\newcommand{\frontchapter}[1]{%
+  \chapter*{#1}\addcontentsline{toc}{chapter}{#1}}
+
+% ---------------- Table of contents style ----------------
+\renewcommand{\cftchapfont}{\bfseries}
+\renewcommand{\cftchappagefont}{\bfseries}
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+\newcommand{\tocchapname}{Chapter}
+\renewcommand{\cftchappresnum}{\tocchapname\ }
+\renewcommand{\cftchapaftersnum}{:}
+\setlength{\cftchapnumwidth}{6.2em}
+\setlength{\cftbeforechapskip}{4pt}
+\renewcommand{\cftfigpresnum}{Figure }
+\renewcommand{\cftfigaftersnum}{:}
+\setlength{\cftfignumwidth}{5.5em}
+\setlength{\cftfigindent}{0pt}
+\renewcommand{\cfttabpresnum}{Table }
+\renewcommand{\cfttabaftersnum}{:}
+\setlength{\cfttabnumwidth}{5.5em}
+\setlength{\cfttabindent}{0pt}
+\renewcommand{\contentsname}{\centering Table of Contents}
+\renewcommand{\listfigurename}{\centering List of Figures}
+\renewcommand{\listtablename}{\centering List of Tables}
+\renewcommand{\bibname}{Bibliography}
+
+% ---------------- Captions ----------------
+\captionsetup{labelsep=colon,font=normalsize}
+\captionsetup[table]{labelfont=bf,textfont=bf,position=top,skip=4pt}
+\captionsetup[figure]{skip=6pt}
+
+% ---------------- Tables ----------------
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\definecolor{headgray}{gray}{0.88}
+\newcommand{\hrow}{\rowcolor{headgray}}
+
+% ---------------- Lists ----------------
+\setlist{itemsep=2pt,topsep=2pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=2em}
+\setlist[itemize]{leftmargin=2em}
+
+% ---------------- Helpers ----------------
+\newcommand{\file}[1]{\nolinkurl{#1}}
+\newcommand{\ra}{\ensuremath{\rightarrow}}
+\newcommand{\Beff}{\ensuremath{B_{\mathrm{eff}}}}
+\newcommand{\sigline}{\rule{5.2cm}{0.4pt}}
+
+% =====================================================================
+\begin{document}
+
+% ---------------- Title page ----------------
+\pagenumbering{roman}
+\begin{titlepage}
+\centering
+\vspace*{2.5cm}
+{\LARGE\bfseries Autonomous Navigation Using a\\[2pt] Forked Mobile Robot\par}
+\vspace{1.2cm}
+{\large\bfseries A PROJECT REPORT\par}
+\vspace{0.3cm}
+Submitted in partial fulfilment of the requirements for the degree of\par
+\vspace{0.2cm}
+{\large\bfseries BACHELOR OF TECHNOLOGY\par}
+in\par
+{\large\bfseries ELECTRONICS ENGINEERING\par}
+\vspace{1cm}
+by\par
+\vspace{0.4cm}
+{\bfseries
+Pranjal Bawa \ (231061014)\\
+Dhriti Ayyalasomayajula \ (231061021)\\
+Abhishek Kotwani \ (231060038)\\
+Mrigakshi Salwe \ (231061046)\\
+Om Mukherjee \ (231060048)\par}
+\vspace{1.5cm}
+Under the guidance of\par
+{\bfseries Dr. Rohin Daruwala\par}
+{\large\bfseries Department of Electronics Engineering\\
+Veermata Jijabai Technological Institute (VJTI)\par}
+Matunga, Mumbai - 400019\\
+(Affiliated to University of Mumbai)\par
+\vspace{0.8cm}
+{\bfseries Academic Year 2026-27\par}
+\end{titlepage}
+\setcounter{page}{2}
+
+% ---------------- Certificate (1) ----------------
+\chapter*{Certificate}
+This is to certify that the project report entitled ``Autonomous Navigation Using a Forked
+Mobile Robot'' submitted by Pranjal Bawa (231061014), Dhriti Ayyalasomayajula
+(231061021), Abhishek Kotwani (231060038), Mrigakshi Salwe (231061046) and Om
+Mukherjee (231060048), to Veermata Jijabai Technological Institute, in fulfilment of the
+award of the degree of Bachelor of Technology in Electronics Engineering is a bona fide
+record of project work carried out under my supervision. The contents of this report, in
+full or in parts, have not been submitted to any other Institution or University for the
+award of any degree or diploma.
+
+\vspace{2.5cm}
+\noindent
+\begin{tabular}{@{}p{0.45\linewidth}p{0.5\linewidth}@{}}
+\sigline & \sigline \\[4pt]
+Project Guide & Head, Electronics Engineering Department\\
+ & VJTI, Mumbai - 400019
+\end{tabular}
+
+\vspace{2.5cm}
+\noindent\sigline\\[4pt]
+Dean Academics\\
+VJTI, Mumbai - 400019
+
+% ---------------- Certificate (2) ----------------
+\chapter*{Certificate}
+This report, ``Autonomous Navigation Using a Forked Mobile Robot'' submitted by
+Pranjal Bawa (231061014), Dhriti Ayyalasomayajula (231061021), Abhishek Kotwani
+(231060038), Mrigakshi Salwe (231061046) and Om Mukherjee (231060048), is found to
+be satisfactory and is approved for the degree of B.Tech in Electronics Engineering from
+Veermata Jijabai Technological Institute affiliated to University of Mumbai.
+
+\vspace{2.5cm}
+\noindent
+\begin{tabular}{@{}p{0.45\linewidth}p{0.5\linewidth}@{}}
+\sigline & \sigline \\[4pt]
+Project Guide & Head, Electronics Engineering Department\\
+ & VJTI, Mumbai - 400019
+\end{tabular}
+
+\vspace{2.5cm}
+\noindent\sigline\\[4pt]
+Dean Academics\\
+VJTI, Mumbai - 400019
+
+\vspace{1.5cm}
+Date: \rule{4.5cm}{0.4pt}\\
+Place: Mumbai
+
+% ---------------- Statement by the candidates ----------------
+\frontchapter{Statement by the Candidates}
+We declare that this written submission represents our ideas in our own words. Where
+others' ideas or words have been included, we have adequately cited and referenced the
+original sources. We also declare that we have adhered to all principles of academic
+honesty and integrity and have not misrepresented, fabricated or falsified any idea, data,
+fact or source in our submission. We understand that any violation of the above will be
+cause for disciplinary action by the Institute.
+
+Signatures:
+
+\vspace{0.6cm}
+\sigline\ Pranjal Bawa (231061014)\\[0.8cm]
+\sigline\ Dhriti Ayyalasomayajula (231061021)\\[0.8cm]
+\sigline\ Abhishek Kotwani (231060038)\\[0.8cm]
+\sigline\ Mrigakshi Salwe (231061046)\\[0.8cm]
+\sigline\ Om Mukherjee (231060048)
+
+\vspace{1cm}
+Date: \rule{4.5cm}{0.4pt}\\
+Place: Mumbai
+
+% ---------------- Acknowledgements ----------------
+\frontchapter{Acknowledgements}
+We express our sincere gratitude to our project guide, Dr. Rohin Daruwala, for his
+continuous guidance, technical feedback and encouragement throughout this project. We
+thank the Head of the Department, the Dean Academics and the faculty of the Electronics
+Engineering Department for providing the laboratory facilities and the academic
+environment that made this work possible. We also thank our families and friends for
+their constant support.
+
+\vspace{1.5cm}
+\begin{flushright}
+Pranjal Bawa, Dhriti Ayyalasomayajula, Abhishek Kotwani,\\
+Mrigakshi Salwe, Om Mukherjee
+\end{flushright}
+
+% ---------------- Abstract ----------------
+\frontchapter{Abstract}
+Autonomous mobile robots (AMRs) carry loads in factories, warehouses and laboratories,
+but they are usually commanded through a screen. This project builds a low-cost
+autonomous forklift robot that picks up, transports and places marked loads, and designs
+an audio command interface so that an operator can start, stop and query tasks by voice.
+
+The robot uses a 4WD skid-steer chassis, a purchased low-profile fork (designed lifting
+range 20--50\,mm, not yet measured), an RPLIDAR C1, two CSI cameras, an NVIDIA
+Jetson Orin Nano running ROS~2 Jazzy and Nav2, and an ESP32 that drives the motors
+over Wi-Fi.
+
+The robot maps a 6.6\,m $\times$ 5.4\,m test area with SLAM Toolbox, localises with
+LiDAR-only odometry and is driven by Nav2. An autonomous pick-and-place mission has been
+implemented and demonstrated on the physical robot: it navigates to the pickup station,
+detects the load's ArUco marker, aligns with it, raises the fork, carries the load to the
+destination, checks the destination marker ID and lowers the load. No run has yet been
+logged or measured, so its success rate, cycle time and placement accuracy remain to be
+quantified. A reference mission node with a pose-based docking law, fork limit switches
+and failure handling was verified in simulation (389 of 392 runs with the marker in view
+docked). The audio interface is designed to capture speech on the robot, recognise it
+offline, map it to a small set of commands, confirm by voice and call the same dashboard
+functions as the operator; it has not yet been implemented. Adaptive placement of AI
+models across the CPU, GPU and an edge accelerator is described as future work. The
+thesis reports the evidence that exists and specifies the tests needed to validate the forklift
+functions and the audio interface.
+
+\textbf{Keywords:} autonomous forklift, forked mobile robot, audio command interface, speech
+recognition, ROS~2, Nav2, ArUco markers, ESP32, Jetson Orin Nano.
+
+% ---------------- Lists ----------------
+\tableofcontents
+\listoffigures
+\listoftables
+
+% =====================================================================
+\clearpage
+\pagenumbering{arabic}
+\input{chapters/ch1_introduction}
+\input{chapters/ch2_literature}
+\input{chapters/ch3_methodology}
+\input{chapters/ch4_results}
+\input{chapters/ch5_conclusion}
+\input{chapters/bibliography}
+
+\appendix
+\input{chapters/appendices}
+
+\end{document}

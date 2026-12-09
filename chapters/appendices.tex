@@ -1,0 +1,245 @@
+% =====================================================================
+%  Appendices
+%  (Appendices run on continuously, as in the original report; each one
+%   is numbered as a chapter so that tables become Table D.1 etc.)
+% =====================================================================
+\clearpage
+\addtocontents{toc}{\protect\renewcommand{\protect\tocchapname}{Appendix}}
+\newcommand{\appchapter}[1]{%
+  \par\addvspace{16pt}%
+  \refstepcounter{chapter}%
+  \addcontentsline{toc}{chapter}{\protect\numberline{\thechapter}#1}%
+  {\centering\LARGE\bfseries Appendix \thechapter: #1\par}%
+  \vspace{10pt}}
+
+% ---------------------------------------------------------------------
+\appchapter{Planned Pin Map and Serial Protocol}
+This appendix belongs to the planned full design (Sections 3.3 and 3.4), not to the as-built
+robot, whose pins are listed in Table~3.8. It assigns the ESP32 GPIOs for the four drive
+motors with encoders, the fork driver and limit switches, the IMU and the IR array,
+moves slow direction signals to an MCP23017 port expander (I2C address 0x20) because
+the ESP32 does not have enough free pins, notes the boot-strapping pins (GPIO0, 2, 5, 12,
+15) and supplies the TB6612FNG VM pins from the regulated 12\,V rail rather than 24\,V.
+It also defines the planned Jetson-ESP32 serial protocol: little-endian frames with a 0xAA
+0x55 header, length, type, sequence number, payload and a CRC-16/CCITT checksum;
+command messages for velocity, fork, enable and heartbeat; report messages for wheel
+state, IMU orientation and status (with battery 0xFFFF = not measured); fault flags for
+fork timeout, limit-switch wiring fault, command timeout, motor stall and IMU failure;
+and a 300\,ms command watchdog. The full pin tables (Tables A.1 and A.2) and protocol
+tables (Tables A.3 and A.4) are provided as
+\file{Appendix_A_planned_pin_map_and_serial_protocol.md} in the supplementary archive.
+
+% ---------------------------------------------------------------------
+\appchapter{ESP32 Firmware Listing}
+The listing is a reference implementation of the firmware architecture of Section~3.4 for
+the Arduino-ESP32 core 2.x (LEDC functions ledcSetup and ledcAttachPin) and the
+Adafruit BNO08x library. It has not yet been validated on the final hardware: pin
+numbers, gains and calibration constants must be checked against Appendix~A and
+Section~4.6, and every safety function must be tested with the procedures of Section~4.6
+before the robot is run with a load.
+
+The complete listing is provided as \file{Appendix_B_ESP32_reference_firmware.ino} (255
+lines) in the supplementary code archive submitted with this thesis
+(\file{Thesis_Supplementary_Code_Listings.zip}). The battery field of the status frame is sent
+as 0xFFFF, meaning `not measured', because the circuit has no battery voltage sensor; the
+listing does not filter the speed estimate or limit the rate of change of the PWM output.
+
+% ---------------------------------------------------------------------
+\clearpage
+\appchapter{Orchestrator Reference Implementation (Future Work)}
+This appendix lists the decision core of the orchestrator proposed as future work in
+Section~5.3 as a plain Python class, which can be unit-tested without ROS~2, followed by
+a thin ROS~2 wrapper and an example model registry. The profile values in the registry
+are placeholders and must be replaced by the measured values of Table~5.2.
+
+The complete listing is provided as \file{Appendix_C_orchestrator_reference_listings.txt} (170
+lines) in the supplementary code archive submitted with this thesis
+(\file{Thesis_Supplementary_Code_Listings.zip}). The registry values in the listing are
+illustrative placeholders, not measurements.
+
+% ---------------------------------------------------------------------
+\appchapter{Bill of Materials and Cost}
+The bill of materials from the project plan is reproduced below with the total recomputed
+from the itemised costs. The itemised estimates add up to INR 43,300, whereas the
+planning document quoted about INR 41,000; the thesis uses the recomputed figure. The
+three compute items are already available to the team and are not counted. Two items are
+added to the plan by the final circuit: the two extra DC-DC converters (the drive-motor
+and 12\,V fork converters are separate from the Jetson and ESP32 converters) and the
+MCP23017 expander of Appendix~A; their costs are not in the table and should be added
+after the purchase.
+
+{\small
+\begin{xltabular}{\linewidth}{|r|L{2.6cm}|Y|L{1.2cm}|L{3.0cm}|}
+\caption{Bill of materials}\\
+\hline\hrow
+\textbf{\#} & \textbf{Category} & \textbf{Component} & \textbf{Qty.} & \textbf{Estimated cost (INR)}\\\hline
+\endfirsthead
+\hline\hrow
+\textbf{\#} & \textbf{Category} & \textbf{Component} & \textbf{Qty.} & \textbf{Estimated cost (INR)}\\\hline
+\endhead
+1 & Mobile robot & 4WD mobile robot chassis with wheels & 1 & 3,000\\\hline
+2 & Mobile robot & N20 12\,V 150\,RPM metal gear DC motor with encoder & 4 & 2,000\\\hline
+3 & Mobile robot & TB6612FNG motor driver module & 2 & 1,500\\\hline
+4 & Fork mechanism & Forklift mechanism with limit switches & 1 & 10,200\\\hline
+5 & Compute & NVIDIA Jetson Orin Nano & 1 & Already available\\\hline
+6 & Compute & Google Coral USB TPU & 1 & Already available\\\hline
+7 & Compute & ESP32 development board & 1 & Already available\\\hline
+8 & Compute & NVMe / microSD storage & 1 & 1,000\\\hline
+9 & Compute & Powered USB hub & 1 & 500\\\hline
+10 & Sensors & RPLIDAR C1 2D LiDAR & 1 & 9,500\\\hline
+11 & Sensors & 8MP 1080p USB camera module & 1 & 3,500\\\hline
+12 & Sensors & IR line following sensor array & 1 & 300\\\hline
+13 & Sensors & BNO086 9 DOF IMU sensor & 1 & 2,500\\\hline
+14 & Power & Battery pack 24\,V & 1 & 5,000\\\hline
+15 & Power & Battery charger and fuse & 1 & 1,200\\\hline
+16 & Power & DC-DC converter & 2 & 700\\\hline
+17 & Power & Emergency stop switch & 1 & 400\\\hline
+18 & Miscellaneous & Wires, connectors, brackets, etc. & 1 set & 2,000\\\hline
+\multicolumn{4}{|r|}{\textbf{Total of itemised costs (INR)}} & \textbf{43,300}\\\hline
+\end{xltabular}
+}
+
+\textbf{D.2 Cost notes.} Prices are estimates from the project plan and vary with the supplier and
+the date; the final column of the table should be replaced by the actual invoice values.
+The recurring cost of an additional robot is dominated by the fork mechanism and the
+LiDAR.
+
+% ---------------------------------------------------------------------
+\appchapter{List of Abbreviations}
+{\small
+\begin{xltabular}{\linewidth}{L{3.4cm}Y}
+\textbf{Abbreviation} & \textbf{Expansion}\\
+\endfirsthead
+\textbf{Abbreviation} & \textbf{Expansion}\\
+\endhead
+AGV & Automated Guided Vehicle\\
+AMCL & Adaptive Monte Carlo Localisation\\
+AMR & Autonomous Mobile Robot\\
+ArUco & Augmented Reality University of Cordoba (fiducial marker library)\\
+ASR & Automatic Speech Recognition\\
+CPU & Central Processing Unit\\
+CRC & Cyclic Redundancy Check\\
+CSI & Camera Serial Interface\\
+DDS & Data Distribution Service\\
+DNN & Deep Neural Network\\
+DWA & Dynamic Window Approach\\
+EDF & Earliest Deadline First\\
+EKF & Extended Kalman Filter\\
+FMR & Forked Mobile Robot\\
+GPIO & General Purpose Input/Output\\
+GPU & Graphics Processing Unit\\
+HTTP & Hypertext Transfer Protocol\\
+I2C & Inter-Integrated Circuit\\
+ICR & Instantaneous Centre of Rotation\\
+IMU & Inertial Measurement Unit\\
+IoU & Intersection over Union\\
+JSON & JavaScript Object Notation\\
+KLD & Kullback-Leibler Divergence\\
+LEDC & LED Control (PWM peripheral of the ESP32)\\
+LiDAR & Light Detection and Ranging\\
+mAP & mean Average Precision\\
+MJPEG & Motion JPEG (video stream of JPEG images)\\
+MPPI & Model Predictive Path Integral\\
+Nav2 & ROS~2 Navigation Stack\\
+ONNX & Open Neural Network Exchange\\
+PCNT & Pulse Counter (ESP32 peripheral)\\
+PID & Proportional-Integral-Derivative\\
+PL & Performance Level\\
+PnP & Perspective-n-Point (pose from image points)\\
+PWM & Pulse Width Modulation\\
+QR & Quick Response (code)\\
+rf2o & Range Flow-based 2D Odometry (laser odometry)\\
+RM & Rate-Monotonic (scheduling)\\
+RMS & Root Mean Square\\
+ROS~2 & Robot Operating System 2\\
+SGBM & Semi-Global Block Matching\\
+SIL & Safety Integrity Level\\
+SLAM & Simultaneous Localisation and Mapping\\
+SoC & System on Chip\\
+TPU & Tensor Processing Unit\\
+TTS & Text-to-Speech (speech synthesis)\\
+UART & Universal Asynchronous Receiver/Transmitter\\
+UCB & Upper Confidence Bound\\
+YAML & YAML Ain't Markup Language (configuration format)\\
+\end{xltabular}
+}
+
+% ---------------------------------------------------------------------
+\clearpage
+\appchapter{ROS 2 Supporting Nodes}
+The following Python nodes (rclpy) implement the serial bridge, the QR detector and the
+system monitor of Section~3.9. They are reference implementations for the Jetson, written
+to match the protocol of Appendix~A and the topics of Section~3.9.1. Package names,
+message types and the sysfs paths of the Jetson GPU load must be checked against the
+installed JetPack and ROS~2 versions.
+
+The complete listing is provided as \file{Appendix_F_ROS2_supporting_nodes.txt} (200 lines)
+in the supplementary code archive submitted with this thesis
+(\file{Thesis_Supplementary_Code_Listings.zip}).
+
+% ---------------------------------------------------------------------
+\appchapter{Launch File and Navigation Parameters}
+The launch file starts the base nodes; the parameter excerpt shows the entries of the Nav2
+configuration that matter most for this robot. The complete file is generated from the
+Nav2 default parameter file with the changes below.
+
+The complete listing is provided as \file{Appendix_G_launch_file_and_nav2_parameters.txt}
+(71 lines) in the supplementary code archive submitted with this thesis
+(\file{Thesis_Supplementary_Code_Listings.zip}).
+
+% ---------------------------------------------------------------------
+\appchapter{Central Task Manager (Reference Implementation)}
+The central software of Section~3.2 (reference implementation, not part of the as-built
+system) is a small web service with a database of tasks and a REST interface. The listing
+is a minimal version for the laboratory, using Flask and SQLite; the same interface can be
+placed on top of MQTT or a larger system.
+
+The complete listing is provided as \file{Appendix_H_task_manager.py} (74 lines) in the
+supplementary code archive submitted with this thesis
+(\file{Thesis_Supplementary_Code_Listings.zip}).
+
+% ---------------------------------------------------------------------
+\clearpage
+\appchapter{As-built Firmware and Velocity Bridge (Repository Listings)}
+These listings are copied from the project repository
+(\file{github.com/meekhumor/ForkliftRobot}, commit 527b007 of 5 December 2026) without
+changes, except that the Wi-Fi name and password are removed. They are the code that
+ran on the robot in the tests of Section~4.7.
+
+The complete listing is provided as \file{Appendix_I1_forklift_robot_ramped.ino} (424 lines)
+and \file{Appendix_I2_cmd_vel_to_esp32.py} (185 lines) in the supplementary code archive
+submitted with this thesis (\file{Thesis_Supplementary_Code_Listings.zip}).
+
+The latest branch (before-aruco-detection, commit 4a62882 of 8 December 2026) is
+provided as \file{Appendix_I3_forklift_robot_ramped_latest_branch.ino} and
+\file{Appendix_I4_dashboard_mission_latest_branch.py} (the ArUco detector, marker
+approach, auto-dock and mission classes of \file{dashboard/app.py}). Wi-Fi credentials are
+removed from all listings.
+
+% ---------------------------------------------------------------------
+\appchapter{Firmware Changes for Fork Limit Switches}
+The listing is a unified diff between the as-built firmware (lines starting with -) and the
+new file \file{esp/forklift_robot_limits/forklift_robot_limits.ino} (lines starting with +). It
+compiles in a syntax check against stub Arduino headers but has not yet been flashed to
+the robot. The switch wiring is described in Table~3.12.
+
+The complete listing is provided as \file{Appendix_J_fork_limit_switches.diff} (154 lines) in
+the supplementary code archive submitted with this thesis
+(\file{Thesis_Supplementary_Code_Listings.zip}).
+
+% ---------------------------------------------------------------------
+\appchapter{Pick-up, Transport and Placement Mission Node}
+The complete listing is provided as \file{Appendix_K1_pick_place_mission.py} (387 lines) and
+\file{Appendix_K2_stations.yaml} (46 lines) in the supplementary code archive submitted with
+this thesis (\file{Thesis_Supplementary_Code_Listings.zip}).
+
+% ---------------------------------------------------------------------
+\clearpage
+\appchapter{Dashboard Changes for Missions}
+Unified diff of \file{dashboard/app.py} against the repository version. It adds the marker pose
+(Section~3.11.3), the camera hold flag, the mission endpoints (Table~3.15), the
+focal-length correction and the fix of the cancel handler (Section~3.10.10).
+
+The complete listing is provided as \file{Appendix_L_dashboard_changes.diff} (191 lines) in
+the supplementary code archive submitted with this thesis
+(\file{Thesis_Supplementary_Code_Listings.zip}).
